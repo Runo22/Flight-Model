@@ -97,7 +97,7 @@ Options:
 |---|---|---|
 | `FM_BUILD_FLECS_MODULE` | `ON` | build `fm::flecs` |
 | `FM_FLECS_TARGET` | empty | Flecs target to link, e.g. your project's `flecs_library`; must be the Flecs the host uses |
-| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.1.2`) when no Flecs target exists; never when added with `add_subdirectory` |
+| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.2.0`) when no Flecs target exists; never when added with `add_subdirectory` |
 | `FM_FLECS_SHARED` | `OFF` | build fetched Flecs as a shared library |
 | `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper, e.g. `<flecs_includer.h>`; empty = `<flecs.h>` |
 | `FM_BUILD_TESTS`, `FM_BUILD_EXAMPLES` | top-level only | |
