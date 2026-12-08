@@ -39,7 +39,7 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
 - **Geodetik dünya:** WGS-84 enlem/boylam/irtifa; yatayda teğet düzlem projeksiyonu,
   dikeyde doğrudan irtifa; yaw için harita kuzeyi–gerçek kuzey düzeltmesi. Flecs'te
   `GeoPose` çıktısı, `TrackedGeoPose` girdisi, `set_geo_origin` / `attach_geo` / `to_local`.
-- **Flecs modülü:** Flecs ≥ 4.1 (düz API, `try_get`/`try_get_mut`); 4.1.2 ve 4.1.6 ile derlenip
+- **Flecs modülü:** Flecs ≥ 4.1 (düz API, `try_get`/`try_get_mut`); 4.1.2, 4.1.6 ve 4.2.0 ile derlenip
   test edildi. Çalışma anında sürüm kontrolü yapmaz (host'un sorumluluğu).
 - **Plugin DLL desteği:** `fm::ecs::load()` (örnek plugin, yanlış bağlanmış Flecs kopyasını
   giriş noktasında yakalar),
