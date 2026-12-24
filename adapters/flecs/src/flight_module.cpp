@@ -218,6 +218,13 @@ namespace fm::ecs
                 const Vec3 position = cfg.frame.to_enu(pose->position);
                 return LeaderState { position, estimate_velocity(follow, position, dt), pose->heading, true };
             }
+            // Any other object of the game: its own transform.
+            const TransformBinding* binding = cfg.geo ? leader.world().try_get<TransformBinding>() : nullptr;
+            if (const std::optional<GeoPose> game = binding && binding->read ? binding->read(leader) : std::nullopt)
+            {
+                const Vec3 position = cfg.geo->to_local({ game->latitude, game->longitude, game->altitude });
+                return LeaderState { position, estimate_velocity(follow, position, dt), cfg.geo->grid_heading(deg2rad(game->yaw), position), true };
+            }
             return std::nullopt;
         }
 
@@ -525,6 +532,7 @@ namespace fm::ecs
         world.component<GeoPose>();
         world.component<FollowLeader>();
         world.component<TransformLink>();
+        world.component<TransformBinding>();
         world.component<FlightSettings>();
         world.component<Paused>();
         world.component<FlightSequence>();
@@ -829,7 +837,7 @@ namespace fm::ecs
             module.destruct();
         }
         // This binary may stay loaded and call load() again: forget the cached ids.
-        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, FlightSettings, Paused, FlightSequence, OrderBook>();
+        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, TransformBinding, FlightSettings, Paused, FlightSequence, OrderBook>();
     }
 
     flecs::entity module_entity(const flecs::world& world)
@@ -1281,6 +1289,15 @@ namespace fm::ecs
                     system.destruct();
                 }
             }
+            if (module && world.has<TransformBinding>())
+            {
+                world.remove<TransformBinding>();
+            }
+        }
+
+        std::optional<LeaderState> leader_state(const flecs::world& world, FollowLeader& track, double dt)
+        {
+            return ecs::leader_state(config_of(world), track, dt);
         }
 
         flecs::entity connect_world(flecs::world& world, double latitude, double longitude, bool& loaded)
@@ -1342,6 +1359,10 @@ namespace fm::ecs
                 }
             });
         world.set_scope(previous_scope);
+        world.set<TransformBinding>({ [id](flecs::entity e) {
+            const void* t = e.try_get(id);
+            return t ? std::optional<GeoPose>(read_transform(t)) : std::nullopt;
+        } });
         return true;
     }
 

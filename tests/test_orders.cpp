@@ -10,9 +10,15 @@
 #include "harness.hpp"
 
 using namespace fm;
+using ecs::Follow;
+using ecs::Formation;
+using ecs::FormationShape;
 using ecs::GoTo;
+using ecs::Hold;
 using ecs::Land;
+using ecs::Loiter;
 using ecs::Takeoff;
+using ecs::Wait;
 
 namespace
 {
@@ -434,4 +440,290 @@ TEST_CASE("orders: a wingman leaves its formation, a waiting flight its takeoff"
     CHECK(g.until_out_of_orders(first, 600.0));
     CHECK(!ecs::flight_sequence_active(first));
     CHECK(metres(at(first), kNorth) < 500.0);
+}
+
+TEST_CASE("orders: without an altitude, a flight from the ground gets a cruise altitude")
+{
+    Game g;
+    flecs::entity jet = g.parked("jet", presets::jet_trainer(), kWest);
+    ecs::order(jet, Takeoff {}, GoTo { { 40.8, 32.55, std::nan("") } }); // 80 km
+    CHECK(g.run(300.0, [&] { return pose(jet).mode == FlightMode::GoTo; }));
+    g.run(200.0);
+    const double altitude = at(jet).altitude;
+    CHECK(altitude > 2000.0 && altitude < 3000.0);
+    CHECK(g.until_out_of_orders(jet, 600.0));
+    CHECK_NEAR(at(jet).altitude, altitude, 60.0); // kept to the end
+
+    // Also when the flight is ordered later: during the climb-out, or from the orbit after it.
+    for (const double later : { 40.0, 400.0 })
+    {
+        flecs::entity e = g.parked(later < 100.0 ? "soon" : "later", presets::jet_trainer(), kWest);
+        ecs::order(e, Takeoff {});
+        g.run(later);
+        ecs::then(e, GoTo { { 40.8, 32.55, std::nan("") } });
+        g.run(250.0);
+        CHECK(pose(e).mode == FlightMode::GoTo);
+        CHECK_NEAR(at(e).altitude, altitude, 200.0);
+    }
+}
+
+TEST_CASE("orders: loiter for a time, or until there is another order")
+{
+    Game g;
+    flecs::entity uav = g.parked("uav", presets::propeller_uav(), kWest);
+    const GeoPoint area { 40.20, 32.55, 2500.0 };
+    ecs::order(uav, Loiter { area, 2000.0, 300.0 }, Land { "Akinci" });
+    CHECK(g.run(1500.0, [&] { return pose(uav).mode == FlightMode::Loiter; }));
+    double nearest = 1e9;
+    double furthest = 0.0;
+    g.run(120.0);
+    int frames = 0;
+    g.run(1000.0, [&] {
+        ++frames;
+        nearest = std::min(nearest, metres(at(uav), area));
+        furthest = std::max(furthest, metres(at(uav), area));
+        return ecs::orders(uav).size() == 1;
+    });
+    CHECK_NEAR(120.0 + frames * kFrame, 300.0, 1.0);
+    CHECK(nearest > 1700.0 && furthest < 2300.0);
+    CHECK_NEAR(at(uav).altitude, area.altitude, 60.0);
+
+    // No duration: for ever, until something follows.
+    ecs::order(uav, Loiter {}); // here
+    g.run(5.0);
+    const GeoPoint here = at(uav);
+    g.run(600.0);
+    CHECK(ecs::orders(uav).size() == 1);
+    CHECK(metres(at(uav), here) < 5000.0);
+    ecs::then(uav, Land { "Akinci" });
+    g.run(1.0);
+    CHECK(ecs::orders(uav).size() == 1);
+    CHECK(g.until_out_of_orders(uav, 2000.0));
+    CHECK(stands_on(uav, kWest));
+}
+
+TEST_CASE("orders: hold flies straight on, wait goes on with what was before")
+{
+    Game g;
+    flecs::entity jet = g.flying("jet", presets::jet_trainer(), { 40.0, 32.3, 3000.0 }, 0.0, 180.0);
+    ecs::order(jet, Hold { 90.0, 3500.0, 170.0, 200.0 });
+    g.run(150.0);
+    CHECK_NEAR(pose(jet).mode == FlightMode::Cruise ? jet.try_get<Transform>()->yaw_deg : -1.0, 90.0, 1.0);
+    CHECK_NEAR(at(jet).altitude, 3500.0, 30.0);
+    CHECK_NEAR(pose(jet).airspeed, 170.0, 3.0);
+    CHECK(ecs::orders(jet).size() == 1);
+    g.run(60.0);
+    CHECK(ecs::orders(jet).empty());
+    CHECK(pose(jet).mode == FlightMode::Loiter);
+
+    // Parked for a while, then up, and a while over the airfield.
+    flecs::entity uav = g.parked("uav", presets::light_uav(), kWest);
+    ecs::order(uav, Wait { 60.0 }, Takeoff {}, Wait { 100.0 }, Land { "Akinci" });
+    g.run(59.0);
+    CHECK(pose(uav).phase == FlightPhase::Parked);
+    g.run(3.0);
+    CHECK(pose(uav).mode == FlightMode::Takeoff);
+    CHECK(g.run(300.0, [&] { return ecs::orders(uav).size() == 2; }));
+    g.run(95.0);
+    CHECK(ecs::orders(uav).size() == 2);
+    CHECK(pose(uav).mode == FlightMode::Loiter);
+    CHECK(g.until_out_of_orders(uav, 1500.0));
+    CHECK(stands_on(uav, kWest));
+}
+
+namespace
+{
+    // m from the leader: behind (+) and to its right (+).
+    Vec2 place(flecs::entity e, flecs::entity leader)
+    {
+        const Vec2 ahead = heading_vector(deg2rad(pose(leader).heading));
+        const Vec2 rel = pose(e).position.xy() - pose(leader).position.xy();
+        return { -dot(rel, ahead), dot(rel, right_of(ahead)) };
+    }
+} // namespace
+
+TEST_CASE("orders: follow another aircraft, then do something else")
+{
+    Game g;
+    flecs::entity lead = g.flying("lead", presets::jet_trainer(), { 40.0, 32.0, 4000.0 }, 90.0, 180.0);
+    flecs::entity jet = g.flying("jet", presets::jet_trainer(), { 40.05, 31.95, 3500.0 }, 90.0, 180.0);
+    ecs::order(lead, Hold { 90.0 });
+    // Given in every frame: as good as once.
+    CHECK(g.run(200.0, [&] {
+        ecs::order(jet, Follow { lead, 150.0 });
+        const Vec2 p = place(jet, lead);
+        return pose(jet).mode == FlightMode::Formation && std::abs(p.x - 150.0) < 10.0 && std::abs(p.y) < 5.0;
+    }));
+    CHECK_NEAR(at(jet).altitude, at(lead).altitude, 20.0);
+    ecs::then(jet, Wait { 60.0 }, GoTo { kNorth });
+    g.run(55.0);
+    CHECK(pose(jet).mode == FlightMode::Formation);
+    g.run(10.0);
+    CHECK(pose(jet).mode == FlightMode::GoTo);
+
+    // The leader is deleted: waits there, or goes on with the next order.
+    flecs::entity other = g.flying("other", presets::jet_trainer(), { 39.95, 32.3, 3500.0 }, 90.0, 180.0);
+    ecs::order(jet, Follow { lead });
+    ecs::order(other, Follow { lead, 0.0, kUnknown, 1000.0 }, GoTo { kNorth });
+    g.run(30.0);
+    lead.destruct();
+    g.run(1.0);
+    CHECK(ecs::orders(jet).empty());
+    CHECK(pose(jet).mode == FlightMode::Loiter);
+    CHECK(pose(other).mode == FlightMode::GoTo);
+}
+
+TEST_CASE("orders: follow something of the game that has no flight AI")
+{
+    for (const bool by_entity : { false, true })
+    {
+        Game g;
+        if (by_entity)
+        {
+            CHECK(ecs::bind_geo_transform(g.world, g.world.component<Transform>()));
+        }
+        // A truck on a road and the player's aircraft: only the game moves them.
+        flecs::entity truck = g.world.entity("truck").set<Transform>({ 40.10, 32.50, 857.0, 0.0, 0.0, 90.0, 0 });
+        flecs::entity player = g.world.entity("player").set<Transform>({ 40.00, 32.40, 4000.0, 0.0, 0.0, 0.0, 0 });
+        g.world.system<Transform>("Game").kind(flecs::PreUpdate).without<ecs::FlightController>().each([truck, player](flecs::entity e, Transform& t) {
+            t.longitude_deg += e.id() == truck.id() ? 15.0 * kFrame / 85000.0 : 0.0;
+            t.latitude_deg += e.id() == player.id() ? 170.0 * kFrame / 111000.0 : 0.0;
+        });
+        flecs::entity uav = g.parked("uav", presets::propeller_uav(), kWest);
+        flecs::entity atak = g.parked("atak", presets::attack_helicopter(), kWest);
+        flecs::entity wing = g.flying("wing", presets::jet_trainer(), { 39.97, 32.41, 3800.0 }, 0.0, 180.0);
+        ecs::order(uav, Follow { truck });
+        ecs::order(atak, Follow { truck });
+        ecs::order(wing, Follow { player, 200.0 });
+        g.run(250.0);
+        CHECK(pose(wing).mode == FlightMode::Formation);
+        CHECK_NEAR(metres(at(wing), at(player)), 200.0, 30.0);
+        CHECK_NEAR(at(wing).altitude, 4000.0, 20.0);
+        g.run(350.0);
+        // Too slow for an aircraft: orbits over it, moving along.
+        CHECK(pose(uav).mode == FlightMode::Loiter);
+        double furthest = 0.0;
+        double lowest = 1e9;
+        g.run(300.0, [&] {
+            furthest = std::max(furthest, metres(at(uav), at(truck)));
+            lowest = std::min(lowest, at(uav).altitude);
+            return false;
+        });
+        CHECK(furthest < 2000.0);
+        CHECK(lowest > 857.0 + 900.0);
+        // The helicopter stays right behind and above.
+        CHECK(metres(at(atak), at(truck)) < 200.0);
+        CHECK(at(atak).altitude > 857.0 + 15.0 && at(atak).altitude < 857.0 + 80.0);
+    }
+}
+
+TEST_CASE("orders: a flight takes off, flies in formation and lands")
+{
+    Game g;
+    flecs::entity lead = g.parked("lead", presets::jet_trainer(), kWest);
+    flecs::entity wing[2] = { g.parked("wing1", presets::jet_trainer(), kWest), g.parked("wing2", presets::jet_trainer(), kWest) };
+    CHECK(ecs::form_up(lead, { wing[0], wing[1] }, FormationShape::Vic, 100.0));
+    g.run(30.0);
+    CHECK(pose(wing[0]).phase == FlightPhase::Parked); // the leader has not left
+    ecs::order(lead, Takeoff {}, Loiter { { 40.20, 32.55, 3000.0 }, 5000.0 });
+    bool together = false; // on the runway
+    CHECK(g.run(900.0, [&] {
+        const auto rolls = [](flecs::entity e) { return pose(e).on_ground && pose(e).mode == FlightMode::Takeoff; };
+        together = together || rolls(lead) + rolls(wing[0]) + rolls(wing[1]) > 1;
+        return pose(wing[0]).mode == FlightMode::Formation && pose(wing[1]).mode == FlightMode::Formation && ecs::orders(lead).size() == 1 && pose(lead).mode == FlightMode::Loiter;
+    }));
+    CHECK(!together);
+    g.run(200.0);
+    ecs::order(lead, Hold { 90.0 });
+    g.run(120.0);
+    const Vec2 right = place(wing[0], lead);
+    const Vec2 left = place(wing[1], lead);
+    CHECK_NEAR(right.x, 70.7, 10.0);
+    CHECK_NEAR(right.y, 70.7, 10.0);
+    CHECK_NEAR(left.x, 70.7, 10.0);
+    CHECK_NEAR(left.y, -70.7, 10.0);
+
+    // The leader lands: the others wait above, up again they join it again.
+    ecs::order(lead, Land { "Akinci" });
+    double lowest = 1e9;
+    CHECK(g.run(1500.0, [&] {
+        lowest = std::min({ lowest, at(wing[0]).altitude, at(wing[1]).altitude });
+        return ecs::orders(lead).empty();
+    }));
+    CHECK(stands_on(lead, kWest));
+    CHECK(lowest > 857.0 + 300.0);
+    CHECK(pose(wing[0]).mode == FlightMode::Loiter);
+    CHECK(metres(at(wing[0]), kWest.threshold) < 10000.0);
+    ecs::order(lead, GoTo { kNorth });
+    CHECK(g.run(900.0, [&] { return pose(wing[0]).mode == FlightMode::Formation && pose(wing[1]).mode == FlightMode::Formation; }));
+    // One after the other home.
+    ecs::then(wing[0], Land { "Akinci" });
+    ecs::then(wing[1], Land { "Akinci" });
+    CHECK(g.run(2000.0, [&] { return ecs::orders(wing[0]).empty() && ecs::orders(wing[1]).empty(); }));
+    CHECK(stands_on(wing[0], kWest));
+    CHECK(stands_on(wing[1], kWest));
+}
+
+TEST_CASE("orders: formation places are given out, circles and nonsense refused")
+{
+    Game g;
+    flecs::entity lead = g.flying("lead", presets::jet_trainer(), { 40.0, 32.0, 4000.0 }, 90.0, 180.0);
+    std::vector<flecs::entity> wing;
+    for (int i = 0; i < 3; ++i)
+    {
+        const std::string name = "wing" + std::to_string(i);
+        wing.push_back(g.flying(name.c_str(), presets::jet_trainer(), { 39.99 - 0.01 * i, 31.99, 4000.0 }, 90.0, 180.0));
+        ecs::order(wing.back(), Formation { lead, FormationShape::EchelonRight });
+    }
+    g.run(1.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK(std::get<Formation>(ecs::orders(wing[static_cast<std::size_t>(i)]).front()).number == i + 1);
+    }
+    ecs::order(wing[1], GoTo { kNorth });
+    flecs::entity late = g.flying("late", presets::jet_trainer(), { 39.9, 32.0, 4000.0 }, 90.0, 180.0);
+    ecs::order(late, Formation { lead, FormationShape::EchelonRight });
+    g.run(1.0);
+    CHECK(std::get<Formation>(ecs::orders(late).front()).number == 2);
+
+    // In a circle: one of them has to give up, the others keep flying.
+    ecs::order(lead, Follow { late });
+    g.run(5.0);
+    CHECK(ecs::orders(lead).empty() != ecs::orders(late).empty());
+    CHECK(!pose(lead).on_ground && !pose(late).on_ground);
+
+    flecs::entity gone = g.world.entity();
+    gone.destruct();
+    CHECK(!ecs::order(late, Follow { late }));
+    CHECK(!ecs::order(late, Follow { gone }));
+    CHECK(!ecs::order(late, Follow {}));
+    CHECK(!ecs::order(late, Follow { lead, -5.0 }));
+    CHECK(!ecs::order(late, Formation { lead, FormationShape::Vic, -1 }));
+    CHECK(!ecs::order(late, Wait { -1.0 }));
+    CHECK(!ecs::order(late, Wait { std::nan("") }));
+    CHECK(!ecs::order(late, Loiter { kNorth, -1.0 }));
+    CHECK(!ecs::order(late, Loiter { { 40.0, std::nan(""), 1000.0 } }));
+    CHECK(!ecs::order(late, Hold { 90.0, 3000.0, 0.0 }));
+}
+
+TEST_CASE("orders: a helicopter follows a ship, a ship another one")
+{
+    Game g;
+    const auto ship = [&](const char* name, double latitude) {
+        flecs::entity e = g.world.entity(name).set<Transform>({ latitude, 32.8, 0.0, 0.0, 0.0, 0.0, 0 });
+        ecs::attach_geo(e, presets::carrier_ship(), { latitude, 32.8, 0.0 }, 0.0, 8.0, false);
+        return e;
+    };
+    flecs::entity carrier = ship("carrier", 40.0);
+    flecs::entity escort = ship("escort", 39.98);
+    flecs::entity heli = g.world.entity("heli").set<Transform>({ 39.99, 32.8, 100.0, 0.0, 0.0, 0.0, 0 });
+    ecs::attach_geo(heli, presets::attack_helicopter(), { 39.99, 32.8, 100.0 }, 0.0, 20.0, false);
+    ecs::order(carrier, Hold { 0.0, kUnknown, 8.0 });
+    ecs::order(escort, Follow { carrier });
+    ecs::order(heli, Follow { carrier });
+    g.run(900.0);
+    CHECK(metres(at(heli), at(carrier)) < 400.0);
+    CHECK(at(heli).altitude > 15.0 && at(heli).altitude < 120.0);
+    CHECK(pose(escort).mode == FlightMode::Formation);
+    CHECK_NEAR(metres(at(escort), at(carrier)), 4.0 * presets::carrier_ship().formation_min_separation, 100.0);
 }

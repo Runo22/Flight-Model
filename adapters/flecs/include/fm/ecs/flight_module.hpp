@@ -177,6 +177,13 @@ namespace fm::ecs
         GeoPose written {};
     };
 
+    // World singleton, set by bind_geo_transform(): reads the game's transform of any entity,
+    // also of those without flight AI. Empty when the entity has none.
+    struct TransformBinding
+    {
+        std::function<std::optional<GeoPose>(flecs::entity)> read;
+    };
+
     // Flight (formation) takeoff and landing in sequence, see takeoff_flight() / land_flight().
     struct FlightTakeoff
     {
@@ -321,8 +328,8 @@ namespace fm::ecs
     // removed from `e`; issue commands right away instead of storing it.
     FlightAgent* agent(flecs::entity e);
 
-    // Make `follower` keep `slot` relative to `leader` (an entity with a FlightController or a
-    // TrackedPose). Returns false when the follower has no agent, is on the ground or is the
+    // Make `follower` keep `slot` relative to `leader` (an entity with a FlightController, a
+    // TrackedPose / TrackedGeoPose or the transform bound with bind_geo_transform()). Returns false when the follower has no agent, is on the ground or is the
     // leader itself. When the leader is deleted, the follower flies on alone (cruise).
     bool follow(flecs::entity follower, flecs::entity leader, const FormationSlot& slot);
     // Ends formation flight; the follower continues straight ahead.
@@ -380,6 +387,9 @@ namespace fm::ecs
         bool transform_out(flecs::entity e, const GeoPose& game, const GeoPose& pose, TransformLink* link);
         // Deletes the systems of an earlier bind_geo_transform().
         void remove_transform_binding(flecs::world& world);
+        // Where `track.leader` is and how it moves (local frame), from its agent, tracked pose or
+        // bound transform; empty when it has none. `track` keeps the velocity estimate.
+        std::optional<LeaderState> leader_state(const flecs::world& world, FollowLeader& track, double dt);
         // The part of connect() before the binding; `loaded` tells whether it loaded the module.
         flecs::entity connect_world(flecs::world& world, double latitude, double longitude, bool& loaded);
     } // namespace detail
@@ -439,6 +449,10 @@ namespace fm::ecs
                 t.yaw_deg = pose.yaw;
             });
         world.set_scope(previous_scope);
+        world.set<TransformBinding>({ [pose_of](flecs::entity e) {
+            const T* t = e.try_get<T>();
+            return t ? std::optional<GeoPose>(pose_of(*t)) : std::nullopt;
+        } });
     }
 
     // Same for a component given by its entity, e.g. world.lookup("game::Transform"), when the

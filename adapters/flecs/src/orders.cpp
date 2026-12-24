@@ -18,6 +18,13 @@ namespace fm::ecs
     {
         constexpr double kAirfieldRadius = 3000.0;      // m around the runway: on its airfield
         constexpr double kAssumedRunwayLength = 2500.0; // m, when unknown
+        // Fixed-wing followers orbit over leaders slower than this, in stall speeds (they fly 1.3
+        // at least), and fall in behind them again from the second one on.
+        constexpr double kTooSlow = 1.35;
+        constexpr double kFastEnough = 1.5;
+        constexpr double kOverheadHeight = 1000.0; // m over the leader at least, when no height is given
+        constexpr double kWatchTime = 3.0;         // s until the speed of a leader is known
+        constexpr double kGroundVehicle = 15.0;    // m above the ground: still something on the ground
 
         struct Queue
         {
@@ -28,6 +35,36 @@ namespace fm::ecs
             std::uint32_t generation = 0;
             // The runway the agent was last sent to land on, as normalized_name().
             std::string landing_on;
+            // Took off and was not sent anywhere yet: only as high as the climb-out, so a flight
+            // without an altitude needs one. Outlives the orders.
+            bool climbed_out = false;
+
+            // Lasting orders: whether the aircraft is there, and for how long it has been.
+            bool there = false;
+            double elapsed = 0.0; // s
+            // Follow / Formation.
+            enum class Escort
+            {
+                None,
+                Slot,
+                Overhead, // orbiting over the leader
+            } escort = Escort::None;
+            FormationSlot slot {};
+            Vec3 overhead {}; // center of the orbit (Loiter too)
+            AltitudeRef loiter_ref = AltitudeRef::Absolute;
+            FollowLeader track {}; // the leader's velocity estimate
+            double watched = 0.0;  // s, time for that estimate to settle
+
+            // The first order is to be begun (again).
+            void restart()
+            {
+                started = false;
+                there = false;
+                elapsed = 0.0;
+                escort = Escort::None;
+                track = {};
+                watched = 0.0;
+            }
         };
     } // namespace
 
@@ -71,6 +108,15 @@ namespace fm::ecs
             return name.length() ? std::string(name.c_str()) : "entity " + std::to_string(e.id());
         }
 
+        // Whom a Follow or Formation is about, else 0.
+        flecs::entity_t leader_of(const Order& order)
+        {
+            const Follow* follow = std::get_if<Follow>(&order);
+            const Formation* formation = std::get_if<Formation>(&order);
+            return follow ? follow->leader.id() : formation ? formation->leader.id()
+                                                            : 0;
+        }
+
         // --- One frame of an entity's orders -------------------------------------------------
 
         enum class Progress
@@ -87,6 +133,7 @@ namespace fm::ecs
             const GeoProjection& projection;
             OrderBook::Data& book;
             Queue& queue;
+            double dt; // s
             std::string error;
 
             Progress fail(std::string why)
@@ -160,10 +207,17 @@ namespace fm::ecs
                 return best;
             }
 
-            // The point of a GoTo in the local frame, with its altitude filled in.
-            Vec3 target(const GoTo& go, AltitudeRef& ref) const
+            // The point of a GoTo or Loiter in the local frame, with its altitude filled in.
+            template <typename Flight>
+            Vec3 target(const Flight& go, AltitudeRef& ref) const
             {
                 GeoPoint point = go.point;
+                if (!std::isfinite(point.latitude))
+                { // Loiter here
+                    const GeoPoint here = projection.to_geo(agent.state().position);
+                    point.latitude = here.latitude;
+                    point.longitude = here.longitude;
+                }
                 ref = go.altitude_ref;
                 if (std::isfinite(point.altitude) && ref != AltitudeRef::Keep)
                 {
@@ -172,16 +226,18 @@ namespace fm::ecs
                 point.altitude = 0.0;
                 Vec3 p = projection.to_local(point);
                 ref = AltitudeRef::Keep;
-                if (on_ground())
+                if (on_ground() || queue.climbed_out)
                 {
                     ref = AltitudeRef::Absolute;
                     const FlightState& s = agent.state();
-                    p.z = cruise_altitude(agent, (p.xy() - s.position.xy()).length(), s.position.z);
+                    const double ground = s.position.z - (std::isfinite(s.height_above_terrain) ? s.height_above_terrain : 0.0);
+                    p.z = cruise_altitude(agent, (p.xy() - s.position.xy()).length(), ground);
                 }
                 return p;
             }
 
-            GoToOptions options(const GoTo& go, AltitudeRef ref) const
+            template <typename Flight>
+            GoToOptions options(const Flight& go, AltitudeRef ref) const
             {
                 GoToOptions o;
                 o.altitude_ref = ref;
@@ -195,21 +251,30 @@ namespace fm::ecs
 
             // What the aircraft flies after the takeoff for `next` (the climb-out blends into it,
             // and the host can show it during the takeoff). Its own turn gives it again.
+            template <typename Flight>
+            Route route_to(const Flight& go) const
+            {
+                Waypoint w;
+                w.position = target(go, w.altitude_ref);
+                const GoToOptions o = options(go, w.altitude_ref);
+                w.speed = o.speed;
+                w.speed_ref = o.speed_ref;
+                w.fly_over = true;
+                Route route;
+                route.waypoints.push_back(w);
+                route.on_end = o.on_arrival;
+                route.vertical = o.vertical;
+                return route;
+            }
             std::optional<Route> route_after_takeoff(const Order& next) const
             {
                 if (const GoTo* go = std::get_if<GoTo>(&next))
                 {
-                    Waypoint w;
-                    w.position = target(*go, w.altitude_ref);
-                    const GoToOptions o = options(*go, w.altitude_ref);
-                    w.speed = o.speed;
-                    w.speed_ref = o.speed_ref;
-                    w.fly_over = true;
-                    Route route;
-                    route.waypoints.push_back(w);
-                    route.on_end = o.on_arrival;
-                    route.vertical = o.vertical;
-                    return route;
+                    return route_to(*go);
+                }
+                if (const Loiter* loiter = std::get_if<Loiter>(&next))
+                {
+                    return route_to(*loiter);
                 }
                 if (const Land* land = std::get_if<Land>(&next))
                 {
@@ -260,6 +325,7 @@ namespace fm::ecs
                 {
                     return fail("cannot take off");
                 }
+                queue.climbed_out = true;
                 return Progress::Running;
             }
 
@@ -281,11 +347,335 @@ namespace fm::ecs
                 {
                     queue.started = true;
                 }
-                else if (progress == Progress::Done && queue.started && !next)
+                else if (progress == Progress::Done && queue.started && (!next || std::holds_alternative<Wait>(*next)))
                 {
                     agent.hover(); // nothing else to do: wait over the airfield
                 }
                 return progress;
+            }
+
+            // In the air for the first order; ships always are.
+            Progress airborne()
+            {
+                return ship() ? Progress::Done : take_off({}, &queue.orders.front());
+            }
+
+            bool last() const
+            {
+                return queue.orders.size() == 1;
+            }
+
+            // A lasting order once the aircraft is there.
+            Progress last_for(double seconds)
+            {
+                queue.elapsed += dt;
+                const bool over = std::isfinite(seconds) ? queue.elapsed >= seconds : !last();
+                return over ? Progress::Done : Progress::Running;
+            }
+
+            Progress carry_out(const Wait& order)
+            {
+                return last_for(order.seconds);
+            }
+
+            Progress carry_out(const Hold& order)
+            {
+                if (!queue.started)
+                {
+                    if (const Progress progress = airborne(); progress != Progress::Done)
+                    {
+                        return progress;
+                    }
+                    leave_formation();
+                    agent.use_default_speed();
+                    const FlightState& s = agent.state();
+                    const double course = std::isfinite(order.heading) ? projection.grid_heading(deg2rad(order.heading), s.position) : s.attitude.heading;
+                    queue.climbed_out = false;
+                    agent.hold(course, order.altitude, order.speed, std::isfinite(order.altitude) ? order.altitude_ref : AltitudeRef::Keep, order.speed_ref);
+                    queue.started = true;
+                }
+                const Progress progress = last_for(order.seconds);
+                if (progress == Progress::Done && last())
+                {
+                    agent.hover();
+                }
+                return progress;
+            }
+
+            Progress carry_out(const Loiter& order)
+            {
+                if (!queue.started)
+                {
+                    if (const Progress progress = airborne(); progress != Progress::Done)
+                    {
+                        return progress;
+                    }
+                    leave_formation();
+                    agent.use_default_speed();
+                    AltitudeRef ref = AltitudeRef::Absolute;
+                    const Vec3 point = target(order, ref);
+                    queue.overhead = point;
+                    queue.loiter_ref = ref;
+                    agent.go_to(point, options(order, ref));
+                    queue.started = true;
+                    queue.climbed_out = false;
+                }
+                if (!queue.there)
+                {
+                    // Into the orbit from outside instead of over its center.
+                    const FlightState& s = agent.state();
+                    const double speed = s.velocity.xy().length();
+                    const double radius = order.radius > 0.0 ? order.radius : agent.fixed_wing() ? 0.2 * speed * speed
+                                                                                                 : 0.0;
+                    const double distance = (s.position.xy() - queue.overhead.xy()).length();
+                    if (agent.mode() == FlightMode::GoTo && distance > 2.0 * radius)
+                    {
+                        return Progress::Running;
+                    }
+                    agent.loiter(queue.overhead, order.radius, order.clockwise, queue.loiter_ref);
+                    queue.there = true;
+                }
+                return last_for(order.seconds);
+            }
+
+            // --- Following -------------------------------------------------------------------
+
+            // The distance `v` keeps to others at least.
+            static double separation(const FlightAgent& v)
+            {
+                return v.fixed_wing() ? v.fixed_wing()->params().formation_min_separation : v.rotorcraft() ? v.rotorcraft()->params().formation_min_separation
+                                                                                                           : v.ship()->params().formation_min_separation;
+            }
+
+            // One that suits `agent` and the leader.
+            double separation_from(const FlightAgent* leader) const
+            {
+                const double own = separation(agent);
+                if (!leader)
+                {
+                    return own;
+                }
+                if (leader->kind() == VehicleKind::Ship && !ship())
+                {
+                    return std::max(own, 60.0); // clear of the hull
+                }
+                return std::max(own, separation(*leader));
+            }
+
+            // Whether the leader, its leader ... is this entity.
+            bool in_a_circle(flecs::entity_t leader) const
+            {
+                for (std::size_t i = 0; leader && i <= book.queues.size(); ++i)
+                {
+                    if (leader == e.id())
+                    {
+                        return true;
+                    }
+                    const auto found = book.queues.find(leader);
+                    leader = found == book.queues.end() || found->second.orders.empty() ? 0 : leader_of(found->second.orders.front());
+                }
+                return false;
+            }
+
+            // Another aircraft with orders is taking off from this airfield.
+            bool runway_in_use() const
+            {
+                for (const auto& [id, other] : book.queues)
+                {
+                    const flecs::entity o(e.world(), id);
+                    if (id == e.id() || !o.is_alive())
+                    {
+                        continue;
+                    }
+                    const FlightController* fc = o.try_get<FlightController>();
+                    if (fc && fc->agent && fc->agent->mode() == FlightMode::Takeoff && fc->agent->state().on_ground && (fc->agent->state().position - agent.state().position).length() < kAirfieldRadius)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // Follow and Formation: `slot` for a leader in the air, `height` over one on the ground.
+            template <typename SlotFor>
+            Progress escort(const flecs::entity& ordered_leader, double height, double seconds, SlotFor&& slot_for)
+            {
+                const flecs::entity leader(e.world(), ordered_leader.id());
+                if (!leader.is_alive())
+                {
+                    if (!on_ground() && queue.escort != Queue::Escort::None)
+                    {
+                        leave_formation();
+                        agent.hover();
+                    }
+                    return Progress::Done;
+                }
+                if (in_a_circle(leader.id()))
+                {
+                    return fail("it would follow itself");
+                }
+                queue.track.leader = leader;
+                const std::optional<LeaderState> state = detail::leader_state(e.world(), queue.track, dt);
+                const FlightController* fc = leader.try_get<FlightController>();
+                const FlightAgent* other = fc && fc->agent ? &*fc->agent : nullptr;
+                const bool flies = other && other->kind() != VehicleKind::Ship;
+
+                if (!ship())
+                {
+                    // A parked wingman leaves after its leader, one at a time.
+                    if (standing() && (!state || (flies && other->state().on_ground) || (agent.fixed_wing() && runway_in_use())))
+                    {
+                        return Progress::Running;
+                    }
+                    if (const Progress progress = take_off({}, nullptr); progress != Progress::Done)
+                    {
+                        return progress;
+                    }
+                }
+                queue.started = true;
+                if (!state)
+                {
+                    if (queue.escort != Queue::Escort::Overhead)
+                    {
+                        leave_formation();
+                        agent.hover();
+                        queue.escort = Queue::Escort::Overhead;
+                        queue.overhead = agent.state().position;
+                    }
+                    return Progress::Running;
+                }
+                queue.watched += dt;
+                queue.climbed_out = false;
+
+                const FlightState& s = agent.state();
+                const double distance = (state->position.xy() - s.position.xy()).length();
+                const double ground = std::isfinite(s.height_above_terrain) ? s.position.z - s.height_above_terrain : -std::numeric_limits<double>::infinity();
+                const bool grounded = flies ? other->state().on_ground : other || state->position.z - ground < kGroundVehicle;
+                bool overhead = false;
+                if (const FixedWingAgent* plane = agent.fixed_wing())
+                {
+                    const double stall = plane->stall_speed(isa(s.position.z).density, false);
+                    const double limit = queue.escort == Queue::Escort::Slot ? kTooSlow : kFastEnough;
+                    const bool busy = flies && (grounded || other->mode() == FlightMode::Takeoff || other->mode() == FlightMode::Land);
+                    overhead = busy || state->velocity.xy().length() < limit * stall;
+                }
+
+                bool there = false;
+                if (overhead)
+                {
+                    const bool begins = queue.escort != Queue::Escort::Overhead;
+                    if (begins)
+                    {
+                        leave_formation();
+                        agent.use_default_speed();
+                        queue.overhead.z = std::max(s.position.z, std::max(state->position.z, ground) + std::max(agent.fixed_wing()->params().takeoff_climb_height, kOverheadHeight));
+                        queue.escort = Queue::Escort::Overhead;
+                    }
+                    if (begins || (queue.overhead.xy() - state->position.xy()).length() > 50.0)
+                    {
+                        queue.overhead.x = state->position.x;
+                        queue.overhead.y = state->position.y;
+                        const double altitude = std::isfinite(height) ? state->position.z + height : queue.overhead.z;
+                        agent.loiter({ queue.overhead.x, queue.overhead.y, altitude }, 0.0, true, AltitudeRef::Absolute);
+                    }
+                    const double speed = s.velocity.xy().length();
+                    there = distance < std::max(0.3 * speed * speed, 500.0);
+                }
+                else
+                {
+                    FormationSlot slot = slot_for(other);
+                    if (std::isfinite(height))
+                    {
+                        slot.offset.z = height;
+                    }
+                    else if (const RotorcraftAgent* heli = agent.rotorcraft(); heli && grounded)
+                    {
+                        slot.offset.z = std::max(2.0 * heli->params().takeoff_height, 20.0);
+                    }
+                    if (queue.escort != Queue::Escort::Slot || (slot.offset - queue.slot.offset).length() > 1.0)
+                    {
+                        leave_formation();
+                        agent.use_default_speed();
+                        if (!follow(e, leader, slot))
+                        {
+                            return fail("cannot follow " + name_of(leader));
+                        }
+                        queue.escort = Queue::Escort::Slot;
+                        queue.slot = slot;
+                    }
+                    const double heading = std::isfinite(state->heading) ? state->heading : heading_of(state->velocity.xy());
+                    const Vec2 ahead = heading_vector(heading);
+                    const Vec2 place = state->position.xy() + right_of(ahead) * slot.offset.x + ahead * slot.offset.y;
+                    there = (place - s.position.xy()).length() < std::max(2.0 * separation_from(other), 30.0);
+                }
+                if (!queue.there)
+                {
+                    queue.there = there && queue.watched > kWatchTime;
+                    if (!queue.there)
+                    {
+                        return Progress::Running;
+                    }
+                }
+                const Progress progress = last_for(seconds);
+                if (progress == Progress::Done && last())
+                {
+                    leave_formation();
+                    agent.hover();
+                }
+                return progress;
+            }
+
+            Progress carry_out(const Follow& order)
+            {
+                return escort(order.leader, order.height, order.seconds, [&](const FlightAgent* leader) {
+                    return formation::trail(0, order.distance > 0.0 ? order.distance : 4.0 * separation_from(leader));
+                });
+            }
+
+            Progress carry_out(Formation& order)
+            {
+                if (order.number <= 0)
+                {
+                    order.number = free_place(order.leader.id());
+                }
+                return escort(order.leader, kUnknown, order.seconds, [&](const FlightAgent* leader) {
+                    const double spacing = order.spacing > 0.0 ? order.spacing : 2.0 * separation_from(leader);
+                    const int index = order.number - 1;
+                    switch (order.shape)
+                    {
+                    case FormationShape::EchelonRight:
+                        return formation::echelon_right(index, spacing);
+                    case FormationShape::EchelonLeft:
+                        return formation::echelon_left(index, spacing);
+                    case FormationShape::LineAbreast:
+                        return formation::line_abreast(index, spacing);
+                    case FormationShape::Trail:
+                        return formation::trail(index, spacing);
+                    case FormationShape::Vic:
+                        break;
+                    }
+                    return formation::vic(index, spacing);
+                });
+            }
+
+            // The lowest number no other wingman of `leader` has.
+            int free_place(flecs::entity_t leader) const
+            {
+                std::vector<int> taken;
+                for (const auto& [id, other] : book.queues)
+                {
+                    const Formation* f = id == e.id() || other.orders.empty() ? nullptr : std::get_if<Formation>(&other.orders.front());
+                    if (f && f->leader.id() == leader)
+                    {
+                        taken.push_back(f->number);
+                    }
+                }
+                int number = 1;
+                while (std::find(taken.begin(), taken.end(), number) != taken.end())
+                {
+                    ++number;
+                }
+                return number;
             }
 
             Progress carry_out(GoTo& order)
@@ -308,6 +698,7 @@ namespace fm::ecs
                 const Vec3 point = target(order, ref);
                 agent.go_to(point, options(order, ref));
                 queue.started = true;
+                queue.climbed_out = false;
                 return Progress::Running;
             }
 
@@ -372,23 +763,43 @@ namespace fm::ecs
                     agent.land(local(*r));
                 }
                 queue.landing_on = name;
+                queue.climbed_out = false;
                 return Progress::Running;
             }
         };
 
-        void carry_out_orders(flecs::entity e, FlightController& fc, const GeoProjection& projection, OrderBook::Data& book, Queue& queue)
+        // Follow and Formation have to look after the aircraft all the time (the leader may land or
+        // slow down), so waiting behind an unlimited one is part of it.
+        void wait_in_escort(Queue& queue)
+        {
+            const Wait* wait = queue.orders.size() > 1 ? std::get_if<Wait>(&queue.orders[1]) : nullptr;
+            Follow* follow = std::get_if<Follow>(&queue.orders.front());
+            Formation* formation = std::get_if<Formation>(&queue.orders.front());
+            double* seconds = follow ? &follow->seconds : formation ? &formation->seconds
+                                                                    : nullptr;
+            if (!wait || !seconds || std::isfinite(*seconds))
+            {
+                return;
+            }
+            *seconds = wait->seconds;
+            queue.elapsed = 0.0;
+            queue.orders.erase(queue.orders.begin() + 1);
+        }
+
+        void carry_out_orders(flecs::entity e, FlightController& fc, const GeoProjection& projection, OrderBook::Data& book, Queue& queue, double dt)
         {
             FlightAgent& agent = *fc.agent;
             if (queue.generation != fc.generation)
             {
                 // Another agent than the one that got the command (attached again).
                 queue.generation = fc.generation;
-                queue.started = false;
+                queue.restart();
                 queue.landing_on.clear();
             }
-            Turn turn { e, agent, projection, book, queue, {} };
+            Turn turn { e, agent, projection, book, queue, dt, {} };
             while (!queue.orders.empty())
             {
+                wait_in_escort(queue);
                 Progress progress = agent.state().phase == FlightPhase::TerrainContact && !turn.ship()
                     ? turn.fail("it touched the ground outside of a landing")
                     : std::visit([&](auto& order) { return turn.carry_out(order); }, queue.orders.front());
@@ -396,7 +807,7 @@ namespace fm::ecs
                 {
                     return;
                 }
-                queue.started = false;
+                queue.restart();
                 if (progress == Progress::Failed)
                 {
                     std::fprintf(stderr, "fm::ecs: %s: %s, orders dropped\n", name_of(e).c_str(), turn.error.c_str());
@@ -411,7 +822,7 @@ namespace fm::ecs
             }
         }
 
-        void run_orders(const flecs::world& world)
+        void run_orders(const flecs::world& world, double frame_time)
         {
             const std::shared_ptr<OrderBook::Data> book = book_of(world);
             const GeoProjection* projection = geo(world);
@@ -419,6 +830,8 @@ namespace fm::ecs
             {
                 return;
             }
+            const FlightSettings* settings = world.try_get<FlightSettings>();
+            const double dt = settings ? std::min(frame_time, settings->max_step) : frame_time; // as simulated
             const std::lock_guard lock(book->mutex);
             for (auto it = book->queues.begin(); it != book->queues.end();)
             {
@@ -429,7 +842,7 @@ namespace fm::ecs
                     continue;
                 }
                 FlightController* fc = e.try_get_mut<FlightController>();
-                if (fc && fc->agent && !e.has<Paused>())
+                if (fc && fc->agent && !e.has<Paused>() && !it->second.orders.empty())
                 {
                     if (e.has<FlightSequence>())
                     {
@@ -437,8 +850,8 @@ namespace fm::ecs
                         e.remove<FlightSequence>();
                         fc->agent->release_takeoff();
                     }
-                    carry_out_orders(e, *fc, *projection, *book, it->second);
-                    if (it->second.orders.empty())
+                    carry_out_orders(e, *fc, *projection, *book, it->second, dt);
+                    if (it->second.orders.empty() && !it->second.climbed_out)
                     {
                         it = book->queues.erase(it);
                         continue;
@@ -454,21 +867,62 @@ namespace fm::ecs
         {
             return std::abs(p.latitude) <= 90.0 && std::isfinite(p.longitude) && !std::isinf(p.altitude);
         }
-        const char* problem(const Takeoff&)
+        bool usable_speed(double speed)
+        {
+            return !(speed <= 0.0) && !std::isinf(speed); // NaN = default
+        }
+        bool usable_time(double seconds)
+        {
+            return !(seconds < 0.0) && !std::isinf(seconds); // NaN = no limit
+        }
+        bool usable_size(double meters)
+        {
+            return meters >= 0.0 && std::isfinite(meters); // 0 = default
+        }
+        const char* problem(const Takeoff&, flecs::entity)
         {
             return nullptr;
         }
-        const char* problem(const GoTo& go)
+        const char* problem(const GoTo& go, flecs::entity)
         {
             if (!usable(go.point))
             {
                 return "GoTo with an invalid position";
             }
-            return go.speed <= 0.0 || std::isinf(go.speed) ? "GoTo with an invalid speed" : nullptr;
+            return usable_speed(go.speed) ? nullptr : "GoTo with an invalid speed";
         }
-        const char* problem(const Land&)
+        const char* problem(const Land&, flecs::entity)
         {
             return nullptr;
+        }
+        const char* problem(const Loiter& o, flecs::entity)
+        {
+            const bool here = std::isnan(o.point.latitude) && std::isnan(o.point.longitude) && !std::isinf(o.point.altitude);
+            return (here || usable(o.point)) && usable_size(o.radius) && usable_time(o.seconds) && usable_speed(o.speed) ? nullptr : "Loiter with invalid values";
+        }
+        const char* problem(const Hold& o, flecs::entity)
+        {
+            return !std::isinf(o.heading) && !std::isinf(o.altitude) && usable_time(o.seconds) && usable_speed(o.speed) ? nullptr : "Hold with invalid values";
+        }
+        const char* problem(const Wait& o, flecs::entity)
+        {
+            return std::isfinite(o.seconds) && o.seconds >= 0.0 ? nullptr : "Wait without a valid time";
+        }
+        const char* problem_with_leader(flecs::entity leader, flecs::entity e)
+        {
+            if (!leader || !leader.is_alive())
+            {
+                return "following an entity that does not exist";
+            }
+            return leader.id() == e.id() ? "following itself" : nullptr;
+        }
+        const char* problem(const Follow& o, flecs::entity e)
+        {
+            return !usable_size(o.distance) || std::isinf(o.height) || !usable_time(o.seconds) ? "Follow with invalid values" : problem_with_leader(o.leader, e);
+        }
+        const char* problem(const Formation& o, flecs::entity e)
+        {
+            return !usable_size(o.spacing) || o.number < 0 || !usable_time(o.seconds) ? "Formation with invalid values" : problem_with_leader(o.leader, e);
         }
 
         bool give(flecs::entity e, std::vector<Order> orders, bool append)
@@ -486,7 +940,7 @@ namespace fm::ecs
             }
             for (const Order& o : orders)
             {
-                if (const char* what = std::visit([](const auto& order) { return problem(order); }, o))
+                if (const char* what = std::visit([e](const auto& order) { return problem(order, e); }, o))
                 {
                     std::fprintf(stderr, "fm::ecs: %s: %s, orders ignored\n", name_of(e).c_str(), what);
                     return false;
@@ -496,8 +950,23 @@ namespace fm::ecs
             Queue& queue = book->queues[e.id()];
             if (!append)
             {
+                const flecs::entity_t leader = orders.empty() || queue.orders.empty() ? 0 : leader_of(queue.orders.front());
+                if (leader && leader == leader_of(orders.front()))
+                {
+                    // Still the same leader: stays with it (and in its place) without joining again.
+                    const Formation* had = std::get_if<Formation>(&queue.orders.front());
+                    Formation* gets = std::get_if<Formation>(&orders.front());
+                    if (had && gets && gets->number == 0)
+                    {
+                        gets->number = had->number;
+                    }
+                    queue.elapsed = 0.0;
+                }
+                else
+                {
+                    queue.restart();
+                }
                 queue.orders.clear();
-                queue.started = false;
             }
             for (Order& o : orders)
             {
@@ -563,6 +1032,17 @@ namespace fm::ecs
         return give(e, std::move(orders), true);
     }
 
+    bool form_up(flecs::entity leader, const std::vector<flecs::entity>& wingmen, FormationShape shape, double spacing)
+    {
+        bool all = true;
+        int number = 1;
+        for (const flecs::entity& e : wingmen)
+        {
+            all = order(e, Formation { leader, shape, number++, spacing }) && all;
+        }
+        return all;
+    }
+
     void cancel_orders(flecs::entity e)
     {
         if (!e)
@@ -614,7 +1094,7 @@ namespace fm::ecs
                 .with<FollowLeader>()
                 .write()
                 .run([](flecs::iter& it) {
-                    run_orders(it.world());
+                    run_orders(it.world(), it.delta_time());
                     while (it.next())
                     {
                     }

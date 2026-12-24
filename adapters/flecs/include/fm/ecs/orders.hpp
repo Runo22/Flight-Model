@@ -9,6 +9,13 @@
 //   order(jet, Takeoff{}, GoTo{{40.30, 32.70, 5000.0}}, Land{"Esenboga"});
 //   then(jet, Takeoff{"Esenboga"});     // appended
 //   order(jet, GoTo{{39.80, 32.50, 4000.0}}); // instead of everything before
+//   order(uav, Loiter{{40.10, 32.60, 3000.0}, 2000.0}, Land{"Akinci"}); // see "Lasting orders"
+//   order(uav, Follow{truck});
+//   form_up(lead, {wing1, wing2}, FormationShape::Vic);
+//
+// Lasting orders (Loiter, Hold, Follow, Formation) go on for `seconds`, counted from when the
+// aircraft is there. Without a duration they go on until another order comes after them; that one
+// starts as soon as the aircraft is there. So Loiter{p}, Wait{600}, Land{} orbits for 10 minutes.
 //
 // Rules:
 //  - Only what is needed is flown: a flight ordered on the ground takes off first, Takeoff in
@@ -18,7 +25,7 @@
 //  - Orders work at any time after load(), also inside systems (deferred mode) and before the
 //    entity has its flight AI: they wait for attach*(). They are carried out from the next frame
 //    on, in order, while the entity is not paused.
-//  - An order that cannot be carried out (unknown runway, crashed aircraft) drops the orders
+//  - An order that cannot be carried out (unknown runway, crashed aircraft, following in a circle) drops the orders
 //    after it and prints why.
 //  - Orders and direct commands (agent(e)->go_to() ...) for the same entity do not mix: call
 //    cancel_orders() before commanding the agent yourself.
@@ -82,7 +89,69 @@ namespace fm::ecs
         std::string runway;
     };
 
-    using Order = std::variant<Takeoff, GoTo, Land>;
+    // Orbit a point (helicopters and ships without a radius: stop there).
+    struct Loiter
+    {
+        GeoPoint point { kUnknown, kUnknown, kUnknown }; // NaN position = here; NaN altitude as in GoTo
+        double radius = 0.0;                             // m, 0 = suits the vehicle
+        double seconds = kUnknown;                       // in the orbit; NaN: see "Lasting orders"
+        bool clockwise = true;
+        double speed = kUnknown; // in `speed_ref`; NaN = cruise speed on the way, then the endurance speed
+        SpeedRef speed_ref = SpeedRef::True;
+        AltitudeRef altitude_ref = AltitudeRef::Absolute;
+    };
+
+    // Fly straight on: heading, altitude and speed, NaN = the current ones (speed: the
+    // vehicle's cruise speed).
+    struct Hold
+    {
+        double heading = kUnknown;  // deg, true
+        double altitude = kUnknown; // m, in `altitude_ref`
+        double speed = kUnknown;    // in `speed_ref`
+        double seconds = kUnknown;  // NaN: see "Lasting orders"
+        SpeedRef speed_ref = SpeedRef::True;
+        AltitudeRef altitude_ref = AltitudeRef::Absolute;
+    };
+
+    // Go on with what it is doing (parked, orbiting, following ...) for a while.
+    struct Wait
+    {
+        double seconds = 0.0;
+    };
+
+    // Follow something: another aircraft, a ship, or any entity with the game's transform (or a
+    // TrackedPose / TrackedGeoPose). Flies behind it; a fixed-wing aircraft orbits over what is
+    // too slow for it or on the ground, a helicopter stays above what is on the ground.
+    // On the ground: takes off, after its leader when that is an aircraft with flight AI.
+    // It ends when the leader is deleted. A leader without a position yet is waited for.
+    struct Follow
+    {
+        flecs::entity leader;
+        double distance = 0.0;     // m behind the leader, 0 = suits the vehicles
+        double height = kUnknown;  // m above the leader; NaN = level with it, or a safe one (orbits: 1000 m or more)
+        double seconds = kUnknown; // NaN: see "Lasting orders"
+    };
+
+    enum class FormationShape
+    {
+        Vic,
+        EchelonRight,
+        EchelonLeft,
+        LineAbreast,
+        Trail,
+    };
+
+    // Fly in formation with a leader, else as Follow.
+    struct Formation
+    {
+        flecs::entity leader;
+        FormationShape shape = FormationShape::Vic;
+        int number = 0;            // 1 = first wingman ...; 0 = the first free place
+        double spacing = 0.0;      // m between neighbours, 0 = suits the vehicles
+        double seconds = kUnknown; // NaN: see "Lasting orders"
+    };
+
+    using Order = std::variant<Takeoff, GoTo, Land, Loiter, Hold, Wait, Follow, Formation>;
 
     // Gives `e` these orders instead of all it had. Returns false (and changes nothing) when the
     // module is not loaded, `e` is not alive or an order has unusable values.
@@ -102,6 +171,11 @@ namespace fm::ecs
     {
         return then(e, std::vector<Order> { Order(std::forward<O>(orders))... });
     }
+
+    // Orders all `wingmen` into formation with `leader`, in this order (order() for each of them).
+    // Parked ones take off one after the other once the leader is in the air. The leader's own
+    // orders stay. Returns false when one of them could not be ordered.
+    bool form_up(flecs::entity leader, const std::vector<flecs::entity>& wingmen, FormationShape shape = FormationShape::Vic, double spacing = 0.0);
 
     // Drops the orders of `e`; it goes on with what it is doing.
     void cancel_orders(flecs::entity e);

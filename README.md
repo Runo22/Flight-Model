@@ -272,7 +272,14 @@ add_runway(world, "Akinci", {40.0672, 32.5559, 857.0}, 34.0, 3000.0); // thresho
 
 order(jet, Takeoff{}, GoTo{{40.30, 32.70, 5000.0}}, Land{"Akinci"}); // instead of what it had
 then(jet, Takeoff{});                                                // appended
+
+order(uav, Loiter{{40.10, 32.60, 3000.0}, 2000.0, 600.0}, Land{"Akinci"}); // 10 minutes, radius 2 km
+order(uav, Follow{truck});                       // any entity with the game's transform
+form_up(jet, {wing1, wing2}, FormationShape::Vic); // parked wingmen take off after their leader
 ```
+
+`Hold` flies straight on, `Wait` goes on with what the aircraft is doing. Fixed-wing aircraft orbit
+over a leader that is too slow for them, or that lands.
 
 Orders can be given from any system and before the entity has its flight AI. Out of orders, an
 aircraft in the air waits where it is. The header lists the rules.
