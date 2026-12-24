@@ -1020,3 +1020,132 @@ TEST_CASE("flecs: a leader faster than its followers can follow flies on at its 
                           .stall_speed(isa(3000.0).density, false);
     CHECK(r.min_lead_speed > 1.25 * vs);
 }
+
+// --- connect(): module, origin and transform binding in one call ------------------------------
+
+namespace
+{
+    // The game's own names, with a member after the six doubles.
+    struct NamedTransform
+    {
+        double latitude_deg = 0.0;
+        double longitude_deg = 0.0;
+        double alt_m = 0.0;
+        double roll_deg = 0.0;
+        double pitch_deg = 0.0;
+        double yaw_deg = 0.0;
+        int unused = 7;
+    };
+    // The same layout under other names.
+    struct OtherTransform
+    {
+        double lat = 0.0, lon = 0.0, alt = 0.0;
+        double roll = 0.0, pitch = 0.0, yaw = 0.0;
+        double unused = 7.0;
+    };
+    struct FloatTransform
+    {
+        float lat, lon, alt, roll, pitch, yaw;
+    };
+    struct ShortTransform
+    {
+        double lat, lon, alt, roll, pitch;
+    };
+    static_assert(ecs::GeoTransform<NamedTransform>);
+    static_assert(!ecs::GeoTransform<OtherTransform> && ecs::GeoTransformLayout<OtherTransform>);
+    static_assert(!ecs::GeoTransformLayout<FloatTransform> && !ecs::GeoTransformLayout<ShortTransform>);
+
+    int systems_in_module(const flecs::world& world)
+    {
+        int count = 0;
+        ecs::module_entity(world).children([&](flecs::entity e) { count += e.has(flecs::System) ? 1 : 0; });
+        return count;
+    }
+
+    // An aircraft flies east in the game's transform T, and on from where the game puts it.
+    template <typename T>
+    void check_connected(flecs::world& world)
+    {
+        const auto values = [](const T& t) { return *reinterpret_cast<const ecs::GeoPose*>(&t); };
+        flecs::entity plane = world.entity().set<T>({ 41.0, 29.0, 1000.0, 0, 0, 90 });
+        ecs::attach_geo(plane, presets::light_propeller(), { 41.0, 29.0, 1000.0 }, 90.0, 50.0, false);
+        run(world, 5.0);
+        ecs::GeoPose t = values(*plane.try_get<T>());
+        CHECK(t.longitude > 29.002);
+        CHECK_NEAR(t.latitude, 41.0, 1e-4);
+        CHECK_NEAR(t.altitude, 1000.0, 5.0);
+        CHECK_NEAR(t.yaw, 90.0, 0.5);
+        CHECK(t.pitch > 0.1); // angle of attack
+        CHECK(plane.try_get<T>()->unused == 7);
+
+        plane.set<T>({ 41.2, 29.2, 2000.0, 0, 0, 180 });
+        run(world, 10.0);
+        t = values(*plane.try_get<T>());
+        CHECK(t.latitude < 41.2 - 0.003 && t.latitude > 41.18); // south from there
+        CHECK_NEAR(t.longitude, 29.2, 1e-4);
+        CHECK_NEAR(t.altitude, 2000.0, 10.0);
+        CHECK(plane.try_get<T>()->unused == 7);
+        plane.destruct();
+    }
+} // namespace
+
+TEST_CASE("flecs connect: one call loads the module, sets the origin and binds the transform")
+{
+    flecs::world world;
+    const flecs::entity module = ecs::connect<NamedTransform>(world, 41.0, 29.0);
+    CHECK(module && module == ecs::module_entity(world));
+    CHECK(ecs::geo(world) != nullptr);
+    CHECK_NEAR(ecs::geo(world)->origin_latitude(), 41.0, 1e-12);
+    CHECK_NEAR(ecs::geo(world)->origin_longitude(), 29.0, 1e-12);
+    check_connected<NamedTransform>(world);
+
+    // Again: nothing doubles, and the origin the agents fly in stays.
+    const int systems = systems_in_module(world);
+    CHECK(ecs::connect<NamedTransform>(world, 39.0, 32.0) == module);
+    CHECK(systems_in_module(world) == systems);
+    CHECK_NEAR(ecs::geo(world)->origin_latitude(), 41.0, 1e-12);
+    check_connected<NamedTransform>(world);
+
+    // Unloaded and connected again.
+    ecs::unload(world);
+    CHECK(!ecs::module_entity(world));
+    CHECK(ecs::connect<NamedTransform>(world, 41.1, 29.1));
+    CHECK_NEAR(ecs::geo(world)->origin_latitude(), 41.1, 1e-12);
+    check_connected<NamedTransform>(world);
+}
+
+TEST_CASE("flecs connect: a transform with other member names, or known only by its entity")
+{
+    {
+        flecs::world world;
+        CHECK(ecs::connect<OtherTransform>(world, 41.0, 29.0));
+        check_connected<OtherTransform>(world);
+    }
+    {
+        flecs::world world;
+        world.component<OtherTransform>("game::Transform");
+        CHECK(ecs::connect(world, 41.0, 29.0, world.lookup("game::Transform")));
+        check_connected<OtherTransform>(world);
+        // Another component takes the place of the first.
+        const int systems = systems_in_module(world);
+        ecs::bind_geo_transform<NamedTransform>(world);
+        CHECK(systems_in_module(world) == systems);
+        check_connected<NamedTransform>(world);
+    }
+}
+
+TEST_CASE("flecs connect: refusals leave the world as it was")
+{
+    flecs::world world;
+    CHECK(!ecs::connect<NamedTransform>(world, 95.0, 29.0)); // no such latitude
+    CHECK(!ecs::module_entity(world));
+    CHECK(!ecs::connect(world, 41.0, 29.0, world.component<ShortTransform>()));
+    CHECK(!ecs::connect(world, 41.0, 29.0, world.component<FloatTransform>()));
+    CHECK(!ecs::connect(world, 41.0, 29.0, world.lookup("no::such::Transform")));
+    CHECK(!ecs::connect(world, 41.0, 29.0, world.entity("not_a_component")));
+    CHECK(!ecs::module_entity(world));
+
+    CHECK(ecs::connect<NamedTransform>(world, 41.0, 29.0));
+    CHECK(!ecs::bind_geo_transform(world, world.component<ShortTransform>()));
+    check_connected<NamedTransform>(world); // the binding it had still works
+}

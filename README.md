@@ -96,25 +96,32 @@ Options:
 | Option | Default | |
 |---|---|---|
 | `FM_BUILD_FLECS_MODULE` | `ON` | build `fm::flecs` |
-| `FM_FLECS_TARGET` | empty | Flecs target to link, e.g. your project's `flecs_library`; must be the Flecs the host uses |
+| `FM_FLECS_TARGET` | empty | Flecs target to link; must be the Flecs the host uses. Empty = `flecs_library` when your project has a target of that name, else `flecs::flecs` / `flecs::flecs_static` |
 | `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.1.2`) when no Flecs target exists; never when added with `add_subdirectory` |
 | `FM_FLECS_SHARED` | `OFF` | build fetched Flecs as a shared library |
-| `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper, e.g. `<flecs_includer.h>`; empty = `<flecs.h>` |
+| `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper; empty = `<flecs_includer.h>` when it is on the include path, else `<flecs.h>` |
 | `FM_BUILD_TESTS`, `FM_BUILD_EXAMPLES` | top-level only | |
 
-As a subdirectory of a game that already has Flecs, name its Flecs target (a target
-called `flecs::flecs` or `flecs::flecs_static` is picked up automatically):
+As a subdirectory of a game that already has Flecs, add it after the game's Flecs target:
 
 ```cmake
-set(FM_FLECS_TARGET flecs_library CACHE STRING "" FORCE)   # your Flecs target
-set(FM_FLECS_HEADER "<flecs_includer.h>" CACHE STRING "" FORCE)  # only with a wrapper header
 add_subdirectory(external/flight-model)
 target_link_libraries(game PRIVATE fm::flecs)   # or fm::core without Flecs
 ```
 
+A Flecs target called `flecs_library`, `flecs::flecs` or `flecs::flecs_static` and a wrapper
+header called `flecs_includer.h` are found without any setting (`tests/integration` is such a
+game). The wrapper must be in an include directory of the Flecs target for the module's own
+sources to see it. Other names:
+
+```cmake
+set(FM_FLECS_TARGET my_flecs CACHE STRING "" FORCE)
+set(FM_FLECS_HEADER "<my_flecs.h>" CACHE STRING "" FORCE)
+```
+
 Use the sources from here (submodule, `add_subdirectory`) rather than a copy: then an update is
-a `git pull`, not a merge. Projects that do not build with CMake add the sources and define
-`FM_FLECS_HEADER` themselves. Customisations go next to the module instead of into it: bridge
+a `git pull`, not a merge. Projects that do not build with CMake add the sources; a wrapper
+header not called `flecs_includer.h` is named by defining `FM_FLECS_HEADER`. Customisations go next to the module instead of into it: bridge
 systems in the module scope (see [Plugin DLLs](#plugin-dlls-load--unload-at-runtime)), commands
 through `fm::ecs::agent(e)`. The repository's `.clang-format` keeps format-on-save in this
 style when the sources sit inside a project that has its own.
@@ -209,7 +216,9 @@ fm::ecs::bind_geo_transform<game::Transform>(world);
   `Transform` during this frame (for example in a system after `FlightSystem`): that
   change is taken over at the next PreUpdate instead of being overwritten.
 
-The systems are created in the module scope, so `unload()` removes them. With other
+The systems are created in the module scope, so `unload()` removes them. A component with other
+member names works too when it starts with six doubles in this order (more members may follow):
+through `connect` below, or `bind_geo_transform(world, component_entity)`. With other
 transform layouts write the two bridges yourself: copy your transform into
 `FlightPose`/`GeoPose` in PreUpdate when it changed, and back in PostUpdate.
 
@@ -220,7 +229,11 @@ area. Agents then fly in a local frame whose z is the geodetic altitude, so leve
 keeps its altitude over the curved Earth and terrain heights are used as they are.
 
 ```cpp
-fm::ecs::set_geo_origin(world, 41.1, 29.1);
+// Loads the module, sets the origin and binds the game's transform (both directions).
+fm::ecs::connect<game::Transform>(world, 41.1, 29.1);
+// The same without the C++ type:
+//   fm::ecs::connect(world, 41.1, 29.1, world.lookup("game::Transform"));
+// Step by step: load(world), set_geo_origin(world, 41.1, 29.1), bind_geo_transform<T>(world).
 
 // Parked on a runway, true heading 090 (yaw in degrees); altitude = ground height.
 fm::ecs::attach_geo(plane, fm::presets::regional_turboprop(), {41.02, 28.95, ground}, 90.0, 0.0, true);
@@ -269,18 +282,18 @@ When the module lives in a plugin that the game loads and unloads:
    component-id counter: the first allocation crashes (`ecs_os_strdup` on Windows) and
    component ids get mixed up.
 
-   When this project is added with `add_subdirectory`, it never downloads Flecs: tell it
-   which Flecs target your project already links, before adding it:
+   When this project is added with `add_subdirectory`, it never downloads Flecs: it links the
+   Flecs target your project already has (`flecs_library`, `flecs::flecs`,
+   `flecs::flecs_static`, or the one named in `FM_FLECS_TARGET`), so add it after that target:
 
    ```cmake
    # flecs_library: the game's Flecs (flecs.dll + flecs.lib), e.g. an IMPORTED target
-   set(FM_FLECS_TARGET flecs_library CACHE STRING "" FORCE)
    add_subdirectory(flight-model)
    target_link_libraries(my_plugin PRIVATE fm::flecs)
    ```
 
-   Without `FM_FLECS_TARGET` (and no `flecs::flecs` / `flecs::flecs_static` target) the
-   configuration stops with an error. If you have no target yet, create one:
+   Without any of them the configuration stops with an error. If you have no target yet,
+   create one:
 
    ```cmake
    add_library(flecs_library SHARED IMPORTED)
@@ -290,11 +303,11 @@ When the module lives in a plugin that the game loads and unloads:
      INTERFACE_INCLUDE_DIRECTORIES "${GAME_SDK}/include")
    ```
 
-   Do not define `flecs_STATIC` in the plugin. `fm::ecs::load()` does not check the Flecs
-   runtime: check it in the plugin entry point before touching the world (the example
-   plugin refuses to load when `ecs_os_api` is uninitialized, i.e. it has its own Flecs
-   copy), and match the Flecs version on the host side.
-2. **Load** with `fm::ecs::load(world)` instead of `world.import<>()`, and create the
+   Do not define `flecs_STATIC` in the plugin. `fm::ecs::connect()` refuses (empty entity) when
+   `ecs_os_api` is uninitialized, i.e. the plugin has its own Flecs copy; `fm::ecs::load()`
+   does not check it. Neither checks the Flecs version: match it on the host side.
+2. **Load** with `fm::ecs::connect<Transform>(world, latitude, longitude)` (or
+   `fm::ecs::load(world)` without a geodetic transform) instead of `world.import<>()`, and create the
    plugin's own systems in the module scope (`world.set_scope(fm::ecs::module_entity(world))`).
 3. **Unload** with `fm::ecs::unload(world)` before `FreeLibrary` / `dlclose`. It deletes the
    systems, removes the components from all entities while their destructors are still

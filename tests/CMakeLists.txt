@@ -66,6 +66,29 @@ if(TARGET fm::flecs)
   endforeach()
   add_test(NAME fm_resim_restart COMMAND fm_resim_scenarios --restart)
   add_test(NAME fm_resim_all_at_once COMMAND fm_resim_scenarios --all)
+
+  # A game that embeds this directory with add_subdirectory (integration/): configured, built and
+  # run in its own build tree, with the Flecs built here as its flecs_library.
+  if(flecs_POPULATED AND EXISTS "${flecs_SOURCE_DIR}/distr/flecs.h" AND NOT CMAKE_CROSSCOMPILING)
+    if(TARGET flecs::flecs_static)
+      set(fm_game_flecs flecs::flecs_static)
+    else()
+      set(fm_game_flecs flecs::flecs)
+    endif()
+    add_test(NAME fm_embedded_in_game COMMAND ${CMAKE_CTEST_COMMAND}
+      --build-and-test ${CMAKE_CURRENT_SOURCE_DIR}/integration ${CMAKE_CURRENT_BINARY_DIR}/integration
+      --build-generator ${CMAKE_GENERATOR}
+      --build-config $<CONFIG>
+      --build-target embedding_game
+      --build-noclean
+      --build-options
+        -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER} -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+        -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+        -DGAME_FLECS_LIBRARY=$<TARGET_LINKER_FILE:${fm_game_flecs}>
+        -DGAME_FLECS_INCLUDE=${flecs_SOURCE_DIR}/distr
+        -DGAME_FLECS_STATIC=$<STREQUAL:$<TARGET_PROPERTY:${fm_game_flecs},TYPE>,STATIC_LIBRARY>
+      --test-command embedding_game)
+  endif()
 endif()
 
 # Measured performance of every preset against reference values (docs/PRESETS.md).

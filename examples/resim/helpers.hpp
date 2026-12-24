@@ -5,9 +5,7 @@
 // conversions use the projection cached at bind time (plain math, no ECS lookup).
 //
 // Plugin load / unload:
-//   fm::ecs::load(world);
-//   fm::ecs::set_geo_origin(world, 39.93, 32.80); // optional, bind_world() sets it when missing
-//   fm::ecs::bind_geo_transform<resim::core::Transform>(world);
+//   fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // module, origin, transform
 //   bind_world(world);
 //   ...
 //   unbind_world();

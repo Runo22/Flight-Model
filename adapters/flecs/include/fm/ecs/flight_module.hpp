@@ -7,23 +7,27 @@
 //   fm::ecs::attach_at(e, fm::presets::airliner_jet(), runway_point, heading, 0.0, true);
 //   // each frame: write TerrainHeight, world.progress(dt), read FlightPose
 //
-// Geodetic worlds (latitude/longitude/altitude):
-//   fm::ecs::set_geo_origin(world, 41.0, 29.0);
+// Geodetic worlds (latitude/longitude/altitude), with the game's own transform component:
+//   fm::ecs::connect<game::Transform>(world, 41.0, 29.0); // module, origin, transform binding
 //   fm::ecs::attach_geo(e, fm::presets::airliner_jet(), {lat, lon, ground_alt}, yaw_deg, 0.0, true);
 //   fm::ecs::agent(e)->go_to(fm::ecs::to_local(world, {lat2, lon2, 3000.0}));
-//   // each frame: write TerrainHeight (meters), world.progress(dt), read GeoPose
+//   // each frame: write TerrainHeight (meters), world.progress(dt), read game::Transform
 #pragma once
 
 #include <cmath>
 #include <functional>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
-// Projects that reach Flecs through their own header define FM_FLECS_HEADER, e.g.
-// FM_FLECS_HEADER=<flecs_includer.h> (CMake: the FM_FLECS_HEADER cache variable).
+// Projects that reach Flecs through their own header: <flecs_includer.h> is used by itself when
+// it is on the include path. Another name: define FM_FLECS_HEADER, e.g.
+// FM_FLECS_HEADER=<my_flecs.h> (CMake: the FM_FLECS_HEADER cache variable).
 #ifdef FM_FLECS_HEADER
 #include FM_FLECS_HEADER
+#elif __has_include(<flecs_includer.h>)
+#include <flecs_includer.h>
 #else
 #include <flecs.h>
 #endif
@@ -364,6 +368,16 @@ namespace fm::ecs
             const double cos_lat = std::cos(deg2rad(reference.latitude));
             return std::abs(pose.latitude - reference.latitude) > kDegrees || std::abs(std::remainder(pose.longitude - reference.longitude, 360.0)) * cos_lat > kDegrees || std::abs(pose.altitude - reference.altitude) > kMeters || std::abs(std::remainder(pose.yaw - reference.yaw, 360.0)) > kYawDegrees;
         }
+
+        // The game's transform -> GeoPose, when the game changed it.
+        void transform_in(const GeoPose& game, GeoPose& pose, TransformLink& link);
+        // GeoPose -> the game's transform: false when the game changed it during this frame (it
+        // is left for transform_in), else `pose` is to be written and is remembered as written.
+        bool transform_out(flecs::entity e, const GeoPose& game, const GeoPose& pose, TransformLink* link);
+        // Deletes the systems of an earlier bind_geo_transform().
+        void remove_transform_binding(flecs::world& world);
+        // The part of connect() before the binding; `loaded` tells whether it loaded the module.
+        flecs::entity connect_world(flecs::world& world, double latitude, double longitude, bool& loaded);
     } // namespace detail
 
     // A game transform component with a geodetic position and attitude: latitude, longitude,
@@ -378,6 +392,12 @@ namespace fm::ecs
         t.yaw_deg = 0.0;
     };
 
+    // A component that starts with six doubles in the order latitude, longitude, altitude, roll,
+    // pitch, yaw (units as above), whatever the members are called. More members may follow;
+    // they are never touched.
+    template <typename T>
+    concept GeoTransformLayout = std::is_aggregate_v<T> && std::is_standard_layout_v<T> && requires(double v) { T { v, v, v, v, v, v }; };
+
     // Binds the game's transform component T to the flight AI, both ways:
     //   PreUpdate:  when the game changed T (teleport, respawn, editor move), its position and
     //               yaw go to GeoPose and the agent continues from there (FlightAgent::relocate).
@@ -385,35 +405,25 @@ namespace fm::ecs
     //   PostUpdate: GeoPose -> T. Skipped when the game changed T during this frame: the change
     //               is taken over at the next PreUpdate instead of being overwritten.
     // Only entities with a FlightController and a GeoPose are touched. Call it once after
-    // load(); the systems live in the module scope, so unload() removes them.
+    // load(); the systems live in the module scope, so unload() removes them. A world has one
+    // binding: a second call replaces it.
     template <GeoTransform T>
     void bind_geo_transform(flecs::world& world)
     {
         const auto pose_of = [](const T& t) {
             return GeoPose { t.latitude_deg, t.longitude_deg, t.alt_m, t.roll_deg, t.pitch_deg, t.yaw_deg };
         };
+        detail::remove_transform_binding(world);
         const flecs::entity previous_scope = world.set_scope(module_entity(world));
         world.system<const T, GeoPose, TransformLink>("GeoTransformIn")
             .kind(flecs::PreUpdate)
             .template with<FlightController>()
-            .each([pose_of](const T& t, GeoPose& pose, TransformLink& link) {
-                const GeoPose game = pose_of(t);
-                if (!detail::geo_moved(game, link.written))
-                {
-                    return;
-                }
-                pose.latitude = game.latitude;
-                pose.longitude = game.longitude;
-                pose.altitude = game.altitude;
-                pose.yaw = game.yaw;
-                link.written = game; // taken over
-            });
+            .each([pose_of](const T& t, GeoPose& pose, TransformLink& link) { detail::transform_in(pose_of(t), pose, link); });
         world.system<const GeoPose, T, TransformLink*>("GeoTransformOut")
             .kind(flecs::PostUpdate)
             .template with<FlightController>()
             .each([pose_of](flecs::entity e, const GeoPose& pose, T& t, TransformLink* link) {
-                // Moved by the game during this frame: left for GeoTransformIn.
-                if (link && detail::geo_moved(pose_of(t), link->written))
+                if (!detail::transform_out(e, pose_of(t), pose, link))
                 {
                     return;
                 }
@@ -423,16 +433,45 @@ namespace fm::ecs
                 t.roll_deg = pose.roll;
                 t.pitch_deg = pose.pitch;
                 t.yaw_deg = pose.yaw;
-                if (link)
-                {
-                    link->written = pose;
-                }
-                else
-                {
-                    e.set<TransformLink>({ pose });
-                }
             });
         world.set_scope(previous_scope);
     }
+
+    // Same for a component given by its entity, e.g. world.lookup("game::Transform"), when the
+    // C++ type is not known here. It must have the layout of GeoTransformLayout; only its size
+    // can be checked. Returns false (and binds nothing) when it is no such component.
+    bool bind_geo_transform(flecs::world& world, flecs::entity transform);
+
+    // --- Connecting to a game's world -------------------------------------------------------
+
+    // Everything a geodetic game needs, in one call: loads the module, sets the geodetic origin
+    // (latitude, longitude in degrees, near the middle of the play area; an origin the world
+    // already has is kept) and binds the game's transform component T, whose members are either
+    // called as in GeoTransform or laid out as in GeoTransformLayout.
+    //   fm::ecs::connect<game::Transform>(world, 39.93, 32.80);
+    // Calling it again is harmless. Returns the module entity, or an empty entity (and leaves
+    // the world as it was) when this binary has its own copy of Flecs instead of the host's, or
+    // the origin is invalid. Pair it with unload() in a plugin.
+    template <typename T>
+        requires GeoTransform<T> || GeoTransformLayout<T>
+    flecs::entity connect(flecs::world& world, double latitude, double longitude)
+    {
+        bool loaded = false;
+        const flecs::entity module = detail::connect_world(world, latitude, longitude, loaded);
+        if (module)
+        {
+            if constexpr (GeoTransform<T>)
+            {
+                bind_geo_transform<T>(world);
+            }
+            else
+            {
+                bind_geo_transform(world, world.component<T>());
+            }
+        }
+        return module;
+    }
+    // Same with the transform component given by its entity, see bind_geo_transform().
+    flecs::entity connect(flecs::world& world, double latitude, double longitude, flecs::entity transform);
 
 } // namespace fm::ecs
