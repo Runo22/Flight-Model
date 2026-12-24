@@ -212,6 +212,7 @@ namespace fm::qt
 
         qulonglong outside = 0;  // selected by the host, not in the list
         qulonglong reported = 0; // by entitySelected()
+        bool reporting = false;  // entitySelected() is being emitted
         bool quiet = false;      // the selection is changed here, not by the user
         bool stale = true;       // changed while hidden
         std::uint64_t last_event = 0;
@@ -283,9 +284,11 @@ namespace fm::qt
                 const EntityIds ids = self->selected();
                 if (link && table->indexAt(at).isValid() && !ids.isEmpty())
                 {
-                    QMenu popup(self);
-                    menu->fill(ids, popup);
-                    popup.exec(table->viewport()->mapToGlobal(at));
+                    // Without exec(): the panel may be deleted while it is open.
+                    auto* popup = new QMenu(self);
+                    popup->setAttribute(Qt::WA_DeleteOnClose);
+                    menu->fill(ids, *popup);
+                    popup->popup(table->viewport()->mapToGlobal(at));
                 }
             });
             return widget;
@@ -408,7 +411,9 @@ namespace fm::qt
                 reported = id;
                 if (id)
                 {
+                    reporting = true;
                     Q_EMIT self->entitySelected(id);
+                    reporting = false;
                 }
             }
         }
@@ -671,6 +676,10 @@ namespace fm::qt
 
     void FlightPanel::selectEntity(qulonglong id)
     {
+        if (d->reporting && id == d->reported)
+        {
+            return; // the host's list answers entitySelected(); several may be selected here
+        }
         d->reported = id;
         if (d->link)
         {

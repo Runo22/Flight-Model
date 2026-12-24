@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -235,6 +236,19 @@ TEST_CASE("qt link: a command for several says who has a problem")
 
     CHECK(ui.answer(ui.link.formUp(one.id(), { two.id() }, ecs::FormationShape::Trail)).ok);
     CHECK(ui.orders_of(two).first().startsWith(QLatin1String("Formation")));
+}
+
+TEST_CASE("qt link: what changes while the game's time stands still")
+{
+    Ui ui;
+    flecs::entity viper = ui.flying("Viper 1", presets::fast_jet(), kNorth, 90.0, 200.0);
+    ui.frames(2);
+    ui.world.set_time_scale(0.0f);
+    ui.frames(2);
+    CHECK(ui.answer(ui.link.order({ viper.id() }, { { "Land", { { "runway", "Konya" } } } })).ok);
+    CHECK(ui.orders_of(viper).size() == 1);
+    CHECK(ui.answer(ui.link.pause({ viper.id() }, true)).ok);
+    CHECK(ui.link.find(viper.id())->paused);
 }
 
 TEST_CASE("qt link: names of entities outside the list are asked for once")
@@ -718,6 +732,21 @@ TEST_CASE("qt panel: several aircraft, the current one first")
     CHECK(!ui.link.find(ui.one.id())->paused && !ui.link.find(ui.ten.id())->paused);
 }
 
+TEST_CASE("qt panel: coupled with a list that reports what is selected in it")
+{
+    PanelUi ui;
+    // rpe's browser: its selectEntity() emits entityIdSelected().
+    QObject::connect(&ui.panel, &fm::qt::FlightPanel::entitySelected, &ui.panel, &fm::qt::FlightPanel::selectEntity);
+    ui.click(0);
+    ui.table->selectionModel()->setCurrentIndex(ui.table->model()->index(2, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    CHECK(ui.panel.selected() == EntityIds({ ui.ten.id(), ui.one.id() }));
+    // Somebody else picked there: only that one.
+    ui.panel.selectEntity(ui.one.id());
+    CHECK(ui.panel.selected() == EntityIds { ui.one.id() });
+    ui.panel.selectEntity(ui.two.id());
+    CHECK(ui.panel.selected() == EntityIds { ui.two.id() });
+}
+
 TEST_CASE("qt panel: the autopilot for an entity that is not in the list")
 {
     PanelUi ui;
@@ -768,6 +797,30 @@ TEST_CASE("qt panel: event log and console")
     CHECK(ui.rows().isEmpty());
     CHECK(!log->toPlainText().contains(QLatin1String("Konya")));
     CHECK(ui.text("title") == QLatin1String("The flight model is not loaded"));
+}
+
+TEST_CASE("qt panel: many aircraft")
+{
+    PanelUi ui;
+    for (int i = 0; i < 500; ++i)
+    {
+        ui.flying(("Heron " + std::to_string(i)).c_str(), presets::light_propeller(), { 39.0 + 0.004 * i, 33.0, 2000.0 + i }, 90.0, 60.0);
+    }
+    ui.frames(2);
+    CHECK(ui.rows().size() == 503);
+    ui.table->sortByColumn(3, Qt::DescendingOrder); // altitude: changes all the time
+    double ms = 0.0;
+    for (int i = 0; i < 20; ++i)
+    {
+        ui.world.progress(kFrame);
+        QElapsedTimer clock;
+        clock.start();
+        ui.link.poll();
+        QApplication::processEvents();
+        ms += static_cast<double>(clock.nsecsElapsed()) / 1e6 / 20;
+    }
+    std::printf("    %.1f ms for each refresh of 503 aircraft\n", ms);
+    CHECK(ms < 100.0); // it is polled every 100 ms
 }
 
 TEST_CASE("qt panel: brought up to date when it is shown")

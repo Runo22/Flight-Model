@@ -282,7 +282,7 @@ namespace fm::qt
 
     void FlightMenu::addTo(const EntityIds& ids, QMenu& menu)
     {
-        if (!d->link || ids.isEmpty() || (ids.size() == 1 && d->link->isNoVehicle(ids.front())))
+        if (!d->link || ids.isEmpty() || (ids.size() == 1 && (!ids.front() || d->link->isNoVehicle(ids.front()))))
         {
             return;
         }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <future>
 #include <mutex>
 #include <utility>
@@ -55,7 +56,7 @@ namespace fm::qt
             {
                 return answer.get();
             }
-            catch (const std::future_error&)
+            catch (const std::exception&) // the world went away without an answer
             {
                 return { false, "not carried out" };
             }
@@ -95,6 +96,9 @@ namespace fm::qt
         std::vector<Request> pending;
         std::vector<Reply> dropped;
         bool replaced = false; // another control since the last poll
+        // What `status` is a copy of. Kept, so that the next one has another address: neither the
+        // game's time nor anything else in it has to change when an order is given.
+        std::shared_ptr<const ecs::ControlStatus> shown;
 
         // The GUI thread's own copies.
         ecs::ControlStatus status;
@@ -151,9 +155,11 @@ namespace fm::qt
     {
         // Freed after the lock.
         ecs::Control old;
+        std::shared_ptr<const ecs::ControlStatus> shown;
         std::vector<Request> pending;
         const std::lock_guard lock(d->mutex);
         old = std::exchange(d->control, control);
+        shown.swap(d->shown);
         pending.swap(d->pending);
         for (const Request& r : pending)
         {
@@ -227,13 +233,12 @@ namespace fm::qt
                 d->asked.clear();
             }
             connected = d->control.connected();
+            std::shared_ptr<const ecs::ControlStatus> now = d->control.status();
+            changed = replaced || (connected ? now != d->shown : d->connected);
+            if (changed)
             {
-                const std::shared_ptr<const ecs::ControlStatus> now = d->control.status();
-                changed = replaced || now->time != d->status.time || now->paused != d->status.paused || now->aircraft.size() != d->status.aircraft.size();
-                if (changed)
-                {
-                    d->status = *now;
-                }
+                d->status = *now;
+                d->shown = connected ? std::move(now) : nullptr;
             }
             for (ecs::OrderEvent& e : d->control.events(d->last_event))
             {
@@ -257,15 +262,15 @@ namespace fm::qt
                     // "+name" or "-name", see name().
                     const ecs::CommandResult result = result_of(r->answers.front());
                     d->asked.remove(r->name_of);
-                    Data::Known now { number_of(r->name_of), false, d->clock.elapsed() };
+                    Data::Known learnt { number_of(r->name_of), false, d->clock.elapsed() };
                     if (result.ok)
                     {
-                        now.name = text_of(result.text).mid(1);
-                        now.vehicle = result.text.front() == '+';
+                        learnt.name = text_of(result.text).mid(1);
+                        learnt.vehicle = result.text.front() == '+';
                     }
                     const auto old = d->known.constFind(r->name_of);
-                    changed = changed || old == d->known.constEnd() || old->name != now.name || old->vehicle != now.vehicle;
-                    d->known.insert(r->name_of, now);
+                    changed = changed || old == d->known.constEnd() || old->name != learnt.name || old->vehicle != learnt.vehicle;
+                    d->known.insert(r->name_of, learnt);
                 }
                 else
                 {
