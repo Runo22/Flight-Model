@@ -688,26 +688,41 @@ namespace fm::ecs
                                                             : 0;
         }
 
+        // What the autopilot of `e` is to be switched on with.
+        struct Takeover
+        {
+            VehicleParams params;
+            double delay = 0.0;
+            std::string error;
+        };
+
+        Takeover takeover_of(const Task& task, flecs::entity e)
+        {
+            const Autopilot* had = e.try_get<Autopilot>();
+            const std::string wanted = !task.type.empty() ? task.type : had ? std::string()
+                                                                            : type_in(display_name(e));
+            if (wanted.empty() && !had)
+            {
+                return { {}, 0.0, "its name tells no aircraft type, use autopilot <type>" };
+            }
+            Takeover takeover { wanted.empty() ? had->params : *presets::find(wanted), task.delay.value_or(had ? had->delay : Autopilot {}.delay), {} };
+            const char* why = detail::autopilot_problem(e, takeover.delay);
+            takeover.error = why ? why : "";
+            return takeover;
+        }
+
         // Returns what is wrong; `type`: the aircraft type the autopilot flies.
         std::string carry_out(const Task& task, flecs::entity e, std::string& type)
         {
             if (task.autopilot == Task::Autopilot::On)
             {
-                const Autopilot* had = e.try_get<Autopilot>();
-                const std::string wanted = !task.type.empty() ? task.type : had ? std::string()
-                                                                                : type_in(display_name(e));
-                if (wanted.empty() && !had)
+                const Takeover takeover = takeover_of(task, e);
+                if (!takeover.error.empty())
                 {
-                    return "its name tells no aircraft type, use autopilot <type>";
+                    return takeover.error;
                 }
-                const VehicleParams params = wanted.empty() ? had->params : *presets::find(wanted);
-                const double delay = task.delay.value_or(had ? had->delay : Autopilot {}.delay);
-                if (const char* why = detail::autopilot_problem(e, delay))
-                {
-                    return why;
-                }
-                enable_autopilot(e, params, delay);
-                type = std::visit([](const auto& p) { return p.name; }, params);
+                enable_autopilot(e, takeover.params, takeover.delay);
+                type = std::visit([](const auto& p) { return p.name; }, takeover.params);
             }
             if (!task.orders.empty())
             {
@@ -742,24 +757,40 @@ namespace fm::ecs
             {
                 return failed("no orders without a geodetic origin, call connect() first");
             }
-            if (targets.size() > 1)
+            // "viper* follow viper 1": all the others.
+            const std::string asked = names_of(targets);
+            for (const Order& o : task.orders)
             {
-                // "viper* follow viper 1": all the others.
-                for (const Order& o : task.orders)
-                {
-                    std::erase_if(targets, [&](const flecs::entity& e) { return e.id() == leader_of(o); });
-                }
+                std::erase_if(targets, [&](const flecs::entity& e) { return e.id() == leader_of(o); });
+            }
+            if (targets.empty())
+            {
+                return failed(asked + ": following itself");
             }
             std::string errors;
-            std::string type;
-            bool waits = false;
-            for (const flecs::entity& e : targets)
-            {
-                const std::string why = carry_out(task, e, type);
+            const auto complain = [&](const flecs::entity& e, const std::string& why) {
                 if (!why.empty())
                 {
                     errors += (errors.empty() ? "" : "; ") + display_name(e) + ": " + why;
                 }
+            };
+            if (task.autopilot == Task::Autopilot::On)
+            {
+                // All or none: looked at before the first one is touched.
+                for (const flecs::entity& e : targets)
+                {
+                    complain(e, takeover_of(task, e).error);
+                }
+                if (!errors.empty())
+                {
+                    return failed(std::move(errors));
+                }
+            }
+            std::string type;
+            bool waits = false;
+            for (const flecs::entity& e : targets)
+            {
+                complain(e, carry_out(task, e, type));
                 waits = waits || (!task.orders.empty() && task.autopilot != Task::Autopilot::On && !e.has<FlightController>() && !e.has<Autopilot>());
             }
             if (!errors.empty())
