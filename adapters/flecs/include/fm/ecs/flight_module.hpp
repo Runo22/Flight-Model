@@ -175,6 +175,7 @@ namespace fm::ecs
     struct TransformLink
     {
         GeoPose written {};
+        bool moved = false; // by the game, since the last frame
     };
 
     // World singleton, set by bind_geo_transform(): reads the game's transform of any entity,
@@ -248,6 +249,8 @@ namespace fm::ecs
     // --- Module ----------------------------------------------------------------------------
 
     // Systems (phase OnUpdate, in this order):
+    //   AutopilotSystem: takes over and gives back aircraft of the game, see fm/ecs/autopilot.hpp
+    //   (single threaded).
     //   OrderSystem: carries out the orders of fm/ecs/orders.hpp (single threaded).
     //   FlightSequenceSystem: flight takeoffs and landings in sequence (single threaded).
     //   FollowSystem: feeds followers with their leader's state (single threaded).

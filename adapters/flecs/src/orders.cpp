@@ -102,6 +102,22 @@ namespace fm::ecs
             return nullptr;
         }
 
+        Runway local_runway(const GeoProjection& projection, const NamedRunway& r)
+        {
+            const Vec3 start = projection.to_local(r.threshold);
+            return { start, projection.grid_heading(deg2rad(r.heading), start) };
+        }
+
+        // Horizontal distance of `position` from the runway, 0 on its centerline.
+        double distance_from_runway(const GeoProjection& projection, const NamedRunway& r, const Vec3& position)
+        {
+            const Runway runway = local_runway(projection, r);
+            const Vec2 dir = heading_vector(runway.heading);
+            const Vec2 at = position.xy() - runway.start.xy();
+            const double length = r.length > 0.0 ? r.length : kAssumedRunwayLength;
+            return (at - dir * std::clamp(dot(at, dir), 0.0, length)).length();
+        }
+
         std::string name_of(flecs::entity e)
         {
             const flecs::string_view name = e.name();
@@ -160,18 +176,13 @@ namespace fm::ecs
 
             Runway local(const NamedRunway& r) const
             {
-                const Vec3 start = projection.to_local(r.threshold);
-                return { start, projection.grid_heading(deg2rad(r.heading), start) };
+                return local_runway(projection, r);
             }
 
             // Horizontal distance from the runway, 0 on its centerline.
             double distance_from(const NamedRunway& r) const
             {
-                const Runway runway = local(r);
-                const Vec2 dir = heading_vector(runway.heading);
-                const Vec2 at = agent.state().position.xy() - runway.start.xy();
-                const double length = r.length > 0.0 ? r.length : kAssumedRunwayLength;
-                return (at - dir * std::clamp(dot(at, dir), 0.0, length)).length();
+                return distance_from_runway(projection, r, agent.state().position);
             }
 
             // The runway of the airfield the aircraft stands on: the closest one, of the two
@@ -795,6 +806,7 @@ namespace fm::ecs
                 queue.generation = fc.generation;
                 queue.restart();
                 queue.landing_on.clear();
+                queue.climbed_out = false;
             }
             Turn turn { e, agent, projection, book, queue, dt, {} };
             while (!queue.orders.empty())
@@ -1093,12 +1105,36 @@ namespace fm::ecs
                 .write()
                 .with<FollowLeader>()
                 .write()
+                .with<FlightController>()
+                .read()
                 .run([](flecs::iter& it) {
                     run_orders(it.world(), it.delta_time());
                     while (it.next())
                     {
                     }
                 });
+        }
+
+        std::optional<double> airfield_elevation(const flecs::world& world, const Vec3& at)
+        {
+            const std::shared_ptr<OrderBook::Data> book = book_of(world);
+            const GeoProjection* projection = geo(world);
+            if (!book || !projection)
+            {
+                return std::nullopt;
+            }
+            const std::lock_guard lock(book->mutex);
+            std::optional<double> elevation;
+            double closest = kAirfieldRadius;
+            for (const NamedRunway& r : book->runways)
+            {
+                if (const double distance = distance_from_runway(*projection, r, at); distance <= closest)
+                {
+                    closest = distance;
+                    elevation = r.threshold.altitude;
+                }
+            }
+            return elevation;
         }
     } // namespace detail
 

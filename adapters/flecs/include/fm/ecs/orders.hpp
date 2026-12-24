@@ -197,6 +197,9 @@ namespace fm::ecs
         // Called by the module: the component, the singleton and OrderSystem (OnUpdate, single
         // threaded, before the other flight systems).
         void register_orders(flecs::world& world);
+        // The elevation of the airfield `at` (local frame) is on or above: that of the closest
+        // registered runway nearby, empty when there is none.
+        std::optional<double> airfield_elevation(const flecs::world& world, const Vec3& at);
     } // namespace detail
 
 } // namespace fm::ecs

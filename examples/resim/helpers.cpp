@@ -386,9 +386,9 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
                     show_route(e, *next, 0, shown);
                 }
             });
+        // Also while the game flies the aircraft: the autopilot asks whether it is parked.
         world.system<const resim::core::Transform, fm::ecs::TerrainHeight>("DemoTerrain")
             .kind(flecs::PreUpdate)
-            .with<fm::ecs::FlightController>()
             .each([](const resim::core::Transform& t, fm::ecs::TerrainHeight& height) {
                 height.value = ankara::terrain(t.latitude_deg, t.longitude_deg);
             });
