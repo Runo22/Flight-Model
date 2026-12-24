@@ -278,6 +278,11 @@ order(uav, Follow{truck});                       // any entity with the game's t
 form_up(jet, {wing1, wing2}, FormationShape::Vic); // parked wingmen take off after their leader
 ```
 
+`add_turkish_runways(world)` registers the real runways of the airports of Ankara, Istanbul, Izmir and
+Adana, both directions of each ("Ankara Esenboga 03C", "Istanbul 35R", "Izmir Adnan Menderes 34R" ...).
+An airport or city is enough as a name: `Land{"Izmir"}`. The aircraft need the real height of the
+ground (`TerrainHeight`) there: the synthetic terrain of the Ankara demos is no ground for them.
+
 `Hold` flies straight on, `Wait` goes on with what the aircraft is doing. Fixed-wing aircraft orbit
 over a leader that is too slow for them, or that lands.
 
