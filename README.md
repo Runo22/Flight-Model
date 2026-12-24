@@ -309,6 +309,34 @@ fm::ecs::disable_autopilot(e);
 * The game must not write its own transform every frame to an aircraft that stands still: that
   takes it back each time.
 
+### Control layer for user interfaces
+
+`fm/ecs/control.hpp`: what a panel or a context menu needs, from its own thread. No UI toolkit is
+used.
+
+```cpp
+#include "fm/ecs/control.hpp"
+fm::ecs::Control ui = fm::ecs::control(world); // on the world's thread, after connect(); cheap to copy
+
+// Any thread, e.g. in a timer of the interface:
+const auto status = ui.status();               // a copy, new after every frame
+for (const auto& a : status->aircraft) { ... } // name, type, mode, phase, autopilot, orders left, position, speeds
+for (const auto& e : ui.events(last)) { ...; last = e.number; } // Started, Finished, Failed, Cancelled
+
+std::future<fm::ecs::CommandResult> answer = ui.order(id, {
+    { "GoTo", { { "latitude", "40.30" }, { "longitude", "32.70" }, { "altitude", "5000" } } },
+    { "Land", { { "runway", "Izmir" } } } });
+if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { show(answer.get().text); }
+```
+
+* Commands (`order`, `then`, `cancel_orders`, `form_up`, `enable_autopilot`, `disable_autopilot`,
+  `pause`, `pause_all`, or any function with `run`) are carried out in the world's next frame and
+  answered with "OK" or what is wrong. Do not block on an answer on the world's own thread.
+* `fm/ecs/catalogue.hpp` describes what menus and forms offer: `order_catalogue()` lists the orders
+  with their parameters (kind, unit, default, range, required), `vehicle_types()` the aircraft
+  types, `ui.runways()` the runways.
+* In a plugin, drop every `Control` and answer before the DLL is unloaded.
+
 ### Flecs upgrades
 
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and
