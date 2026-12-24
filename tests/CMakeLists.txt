@@ -21,7 +21,8 @@ target_compile_options(fm_tests PRIVATE ${FM_WARNINGS})
 add_test(NAME fm_tests COMMAND fm_tests)
 
 if(TARGET fm::flecs)
-  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_flecs.cpp test_orders.cpp)
+  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_flecs.cpp test_orders.cpp
+    test_runways.cpp)
   target_link_libraries(fm_flecs_tests PRIVATE fm::flecs)
   target_compile_options(fm_flecs_tests PRIVATE ${FM_WARNINGS})
   add_test(NAME fm_flecs_tests COMMAND fm_flecs_tests)
@@ -44,6 +45,7 @@ if(TARGET fm::flecs)
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/autopilot.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/flight_module.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/orders.cpp
+      ${PROJECT_SOURCE_DIR}/adapters/flecs/src/runways.cpp
       "${flecs_SOURCE_DIR}/distr/flecs.c")
     target_include_directories(fm_resim_scenarios PRIVATE
       ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/adapters/flecs/include

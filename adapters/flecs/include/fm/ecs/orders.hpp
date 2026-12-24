@@ -60,12 +60,22 @@ namespace fm::ecs
     // not matter); an earlier one of that name is replaced. The other direction of the same
     // runway is a runway of its own. Returns false (and prints why) for an unusable one.
     bool add_runway(const flecs::world& world, std::string_view name, const GeoPoint& threshold, double true_heading_deg, double length = 0.0);
+    // Orders find runways by the same rules: the name as above, else whole words of it without the
+    // runway number: "Izmir", "Adnan Menderes" and "Izmir Adnan Menderes" are all the first runway
+    // registered whose name begins or goes on like that, e.g. "Izmir Adnan Menderes 34R".
     std::optional<NamedRunway> find_runway(const flecs::world& world, std::string_view name);
+    // Registers the real runways, in both directions, of the airports of Ankara (Esenboga, Akinci,
+    // Etimesgut, Guvercinlik), Istanbul (the airport itself, Sabiha Gokcen, Ataturk), Izmir (Adnan
+    // Menderes, Cigli) and Adana (Cukurova, Sakirpasa, Incirlik) as "Ankara Esenboga 03C",
+    // "Istanbul 35R", "Adana Incirlik 05" ... Elevations are the real ones, from 3 m to 965 m: the
+    // game has to give the real height of the ground (TerrainHeight). Returns how many it
+    // registered.
+    int add_turkish_runways(const flecs::world& world);
 
     // --- Orders ----------------------------------------------------------------------------
 
     // Off the ground and up to the climb-out height. `runway` empty: the one of the airfield the
-    // aircraft stands on; away from any registered runway along its heading. The aircraft taxies
+    // aircraft stands on (an airport's name: of its runways); away from any registered runway along its heading. The aircraft taxies
     // to the runway straight across the field when needed. Helicopters go straight up.
     struct Takeoff
     {

@@ -42,6 +42,7 @@ namespace fm::ecs
             {
                 ap.watching = true;
                 ap.last = now;
+                ap.parked = false;
                 ap.unchanged = 0.0;
                 ap.since_move = 0.0;
                 ap.velocity = velocity;
@@ -91,6 +92,7 @@ namespace fm::ecs
                     ap.has_velocity = false;
                 }
                 ap.last = now;
+                ap.parked = false;
                 ap.since_move = 0.0;
                 ap.unchanged = 0.0;
                 return false;
@@ -131,6 +133,10 @@ namespace fm::ecs
             void consider()
             {
                 const std::vector<Order> todo = orders(e);
+                if (ap.parked && todo.empty())
+                {
+                    return;
+                }
                 const Vec3 at = local(now);
                 const Wind* wind = e.try_get<Wind>();
                 const Vec3 air = ap.velocity - (wind && ap.has_velocity ? frame(e.world()).vector_to_enu(wind->velocity) : Vec3 {});
@@ -177,6 +183,7 @@ namespace fm::ecs
                 }
                 if (on_ground && todo.empty())
                 {
+                    ap.parked = true;
                     return;
                 }
                 if (!on_ground)

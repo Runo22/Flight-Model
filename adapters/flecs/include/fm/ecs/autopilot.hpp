@@ -78,6 +78,7 @@ namespace fm::ecs
         // The game's transform while the game flies the aircraft.
         bool watching = false; // `last` is valid
         GeoPose last {};
+        bool parked = false;     // stands on the ground there: nothing to do without orders
         double unchanged = 0.0;  // s, counted towards `delay`
         double since_move = 0.0; // s, real time since `last` changed
         Vec3 velocity {};        // m/s over the ground, smoothed

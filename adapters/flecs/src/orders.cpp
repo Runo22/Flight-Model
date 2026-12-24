@@ -70,8 +70,12 @@ namespace fm::ecs
 
     struct OrderBook::Data
     {
+        struct Entry : NamedRunway
+        {
+            std::string key; // normalized_name(name)
+        };
         std::mutex mutex;
-        std::vector<NamedRunway> runways;
+        std::vector<Entry> runways;
         std::map<flecs::entity_t, Queue> queues; // ordered: the same run every time
     };
 
@@ -89,12 +93,47 @@ namespace fm::ecs
             return book ? book->data : nullptr;
         }
 
-        const NamedRunway* find(const OrderBook::Data& book, std::string_view name)
+        // Whether `wanted` (a normalized_name) is made of whole words of `name`, not just of its
+        // runway number.
+        bool has_words(std::string_view name, const std::string& wanted)
+        {
+            if (wanted.empty() || (wanted.front() >= '0' && wanted.front() <= '9'))
+            {
+                return false;
+            }
+            constexpr std::string_view kSeparators = " -_/(),.";
+            for (std::size_t begin = name.find_first_not_of(kSeparators); begin < name.size();)
+            {
+                std::size_t end = begin;
+                std::string words;
+                while (end < name.size() && words.size() < wanted.size())
+                {
+                    end = std::min(name.find_first_of(kSeparators, name.find_first_not_of(kSeparators, end)), name.size());
+                    words = normalized_name(name.substr(begin, end - begin));
+                }
+                if (words == wanted)
+                {
+                    return true;
+                }
+                begin = name.find_first_not_of(kSeparators, std::min(name.find_first_of(kSeparators, begin), name.size()));
+            }
+            return false;
+        }
+
+        // The runway called `name`, else the first one of the airport called so.
+        const OrderBook::Data::Entry* find(const OrderBook::Data& book, std::string_view name)
         {
             const std::string wanted = normalized_name(name);
-            for (const NamedRunway& r : book.runways)
+            for (const OrderBook::Data::Entry& r : book.runways)
             {
-                if (normalized_name(r.name) == wanted)
+                if (r.key == wanted)
+                {
+                    return &r;
+                }
+            }
+            for (const OrderBook::Data::Entry& r : book.runways)
+            {
+                if (has_words(r.name, wanted))
                 {
                     return &r;
                 }
@@ -186,13 +225,19 @@ namespace fm::ecs
             }
 
             // The runway of the airfield the aircraft stands on: the closest one, of the two
-            // directions of a runway the one the aircraft is pointing in.
-            const NamedRunway* runway_here() const
+            // directions of a runway the one the aircraft is pointing in. With a `name`: only
+            // of the airport called so.
+            const NamedRunway* runway_here(std::string_view name = {}) const
             {
+                const std::string airport = normalized_name(name);
                 const NamedRunway* best = nullptr;
                 double best_score = std::numeric_limits<double>::infinity();
                 for (const NamedRunway& r : book.runways)
                 {
+                    if (!airport.empty() && !has_words(r.name, airport))
+                    {
+                        continue;
+                    }
                     const double distance = distance_from(r);
                     const double turned = std::abs(wrap_pi(local(r).heading - agent.state().attitude.heading));
                     const double score = distance + 100.0 * turned;
@@ -210,7 +255,8 @@ namespace fm::ecs
                 const NamedRunway* best = nullptr;
                 for (const NamedRunway& r : book.runways)
                 {
-                    if (!best || distance_from(r) < distance_from(*best))
+                    // As far within a meter: another direction of the same one, the first counts.
+                    if (!best || distance_from(r) < distance_from(*best) - 1.0)
                     {
                         best = &r;
                     }
@@ -317,6 +363,11 @@ namespace fm::ecs
                     if (!runway.empty() && !r)
                     {
                         return fail("no runway called '" + runway + "'");
+                    }
+                    if (r && !runway.empty() && normalized_name(r->name) != normalized_name(runway))
+                    {
+                        const NamedRunway* closest = runway_here(runway); // an airport: any of its runways
+                        r = closest ? closest : r;
                     }
                     if (r && distance_from(*r) > kAirfieldRadius)
                     {
@@ -725,6 +776,10 @@ namespace fm::ecs
                 {
                     return fail("no runway called '" + order.runway + "'");
                 }
+                if (r)
+                {
+                    order.runway = r->name; // of an airport: stays with this one
+                }
                 if (on_ground())
                 {
                     if (standing() && (here || distance_from(*r) <= kAirfieldRadius))
@@ -1009,11 +1064,12 @@ namespace fm::ecs
             std::fprintf(stderr, "fm::ecs::add_runway: '%.*s' not added, %s\n", static_cast<int>(name.size()), name.data(), why);
             return false;
         }
-        NamedRunway runway { std::string(name), threshold, true_heading_deg, length };
+        OrderBook::Data::Entry runway { { std::string(name), threshold, true_heading_deg, length }, normalized_name(name) };
         const std::lock_guard lock(book->mutex);
-        if (const NamedRunway* same = find(*book, name))
+        const auto same = std::find_if(book->runways.begin(), book->runways.end(), [&](const auto& r) { return r.key == runway.key; });
+        if (same != book->runways.end())
         {
-            book->runways[static_cast<std::size_t>(same - book->runways.data())] = std::move(runway);
+            *same = std::move(runway);
         }
         else
         {
