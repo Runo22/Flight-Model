@@ -284,6 +284,26 @@ over a leader that is too slow for them, or that lands.
 Orders can be given from any system and before the entity has its flight AI. Out of orders, an
 aircraft in the air waits where it is. The header lists the rules.
 
+### Autopilot
+
+`fm/ecs/autopilot.hpp`: for aircraft the game moves itself. When the game's transform has not
+changed for 2 seconds, the flight model takes over at that position, yaw and speed and carries out
+the entity's orders (without any it waits there). As soon as the game writes another position or
+yaw, the game has the aircraft back; orders that are left begin again at the next takeover.
+
+```cpp
+#include "fm/ecs/autopilot.hpp"
+fm::ecs::enable_autopilot(e, fm::presets::jet_trainer());       // after connect(); or (e, params, delay)
+if (fm::ecs::autopilot_state(e) == fm::ecs::AutopilotState::Engaged) { ... } // Off, Standby, Engaged
+fm::ecs::disable_autopilot(e);
+```
+
+* Parked aircraft (and ships that lie still) are left alone until they get an order. To tell
+  parked from flying, write `TerrainHeight` for these aircraft too, or register the runways.
+* While the game flies the aircraft it has no flight AI: `agent(e)` is `nullptr`.
+* The game must not write its own transform every frame to an aircraft that stands still: that
+  takes it back each time.
+
 ### Flecs upgrades
 
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and
