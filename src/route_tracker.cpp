@@ -7,6 +7,17 @@
 namespace fm
 {
 
+    namespace
+    {
+        constexpr double kDefaultDescentAngle = 0.0524; // rad, 3 deg
+
+        double descent_gradient(const Route& route)
+        {
+            const double angle = route.descent_angle > 0.0 ? route.descent_angle : kDefaultDescentAngle;
+            return std::tan(std::clamp(angle, 0.005, 0.5));
+        }
+    } // namespace
+
     void RouteTracker::start(Route route, const Vec3& from, double from_altitude)
     {
         route_ = std::move(route);
@@ -67,6 +78,10 @@ namespace fm
 
     double RouteTracker::altitude_target(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const
     {
+        if (route_.vertical == VerticalProfile::ClimbCruiseDescend)
+        {
+            return descent_profile(lp, terrain, lookahead, fallback).altitude;
+        }
         const double end = resolve_altitude(target(), terrain, lookahead, fallback);
         if (route_.vertical == VerticalProfile::Immediate || lp.length < 1.0)
         {
@@ -79,8 +94,33 @@ namespace fm
         return lerp(begin, end, std::clamp(share, 0.0, 1.0));
     }
 
-    double RouteTracker::profile_gradient(const TerrainMonitor& terrain, double lookahead, double fallback) const
+    RouteTracker::Descent RouteTracker::descent_profile(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const
     {
+        const double begin = resolve_altitude(leg_start_wp_, terrain, lookahead, fallback);
+        const double end = resolve_altitude(target(), terrain, lookahead, begin);
+        const double level = std::max(begin, end);
+        // The path back from each waypoint ahead at the descent angle: fly below all of them.
+        const double gradient = descent_gradient(route_);
+        double distance = std::max(lp.remaining(), 0.0);
+        double path = end + distance * gradient;
+        double altitude = end;
+        for (std::size_t i = index_ + 1; i < route_.waypoints.size() && altitude + distance * gradient - level < 2.0e4; ++i)
+        {
+            const Waypoint& wp = route_.waypoints[i];
+            distance += (wp.position.xy() - route_.waypoints[i - 1].position.xy()).length();
+            altitude = resolve_altitude(wp, terrain, lookahead, altitude);
+            path = std::min(path, altitude + distance * gradient);
+        }
+        return { std::min(level, path), path < level };
+    }
+
+    double RouteTracker::profile_gradient(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const
+    {
+        if (active_ && route_.vertical == VerticalProfile::ClimbCruiseDescend)
+        {
+            const bool descending = descent_profile(lp, terrain, lookahead, fallback).descending;
+            return descending ? -descent_gradient(route_) : 0.0;
+        }
         if (!active_ || route_.vertical == VerticalProfile::Immediate || profile_length_ <= 1.0)
         {
             return 0.0;

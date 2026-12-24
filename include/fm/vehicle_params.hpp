@@ -112,7 +112,7 @@ namespace fm
         double climb_speed = 0.0;
         double max_speed = 90.0;     // equivalent airspeed limit (like Vmo)
         double mach_max = 0.6;       // Mach limit (like Mmo)
-        double rotate_speed = 0.0;   // 0 = derived from stall speed in takeoff config
+        double rotate_speed = 0.0;   // equivalent airspeed, 0 = derived from the stall speed
         double rotation_pitch = 0.0; // rad, 0 = derived from lift-off lift coefficient
         double rotation_rate = 0.05; // rad/s
         double rolling_friction = 0.03;

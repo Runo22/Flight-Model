@@ -75,6 +75,11 @@ namespace fm
         }
     }
 
+    void ShipAgent::use_default_speed()
+    {
+        speed_target_ = p_.cruise_speed;
+    }
+
     void ShipAgent::ensure_moving()
     {
         if (speed_target_ <= 0.0)

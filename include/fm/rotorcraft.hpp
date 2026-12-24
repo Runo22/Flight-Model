@@ -35,6 +35,7 @@ namespace fm
         void set_speed(double speed);
         // Speed in TAS (m/s), CAS (m/s) or Mach, converted at the current altitude.
         void set_speed(double speed, SpeedRef ref);
+        void use_default_speed(); // back to the cruise speed
         // Hold the current position.
         void hover();
         void go_to(const Vec3& point, const GoToOptions& options = {});

@@ -249,6 +249,13 @@ int main(int argc, char** argv)
         ref.endurance_speed = 250.0;
         report(presets::twin_engine_fighter(), "twin_engine_fighter: F-15C class, 20,200 kg", ref);
     }
+    if (wanted(filter, "stealth_fighter"))
+    {
+        FixedWingReference ref { 12192.0, "M1.8", "", "", "55,000 ft", "", "", "" };
+        ref.endurance_altitude = feet(30000.0);
+        ref.endurance_speed = 250.0;
+        report(presets::stealth_fighter(), "stealth_fighter: TUSAS KAAN class, 27,000 kg (estimate)", ref);
+    }
     if (wanted(filter, "turboprop_trainer"))
     {
         FixedWingReference ref { feet(30000.0), "288 KTAS max cruise", "310 KCAS", "4,370 ft/min", "34,700-39,270 ft", "77 KCAS landing config", "489 m over 50 ft", "" };
@@ -321,6 +328,68 @@ int main(int argc, char** argv)
         {
             report(p, p.name + " (generic class preset)", none);
         }
+    }
+
+    if (wanted(filter, "light_uav"))
+    {
+        FixedWingReference ref { feet(16000.0), "90-110 KTAS cruise-max", "120 kt", "", "20,000 ft (record 25,030 ft)", "", "", "" };
+        ref.endurance = "27 h (record 27 h 3 min)";
+        report(presets::light_uav(), "light_uav: Bayraktar TB2 class, 700 kg", ref);
+    }
+    if (wanted(filter, "carrier_uav"))
+    {
+        FixedWingReference ref { feet(20000.0), "110-130 KTAS cruise-max (other sources: 160 kt)", "", "", "25,000 ft", "", "", "" };
+        ref.endurance = "24+ h";
+        report(presets::carrier_uav(), "carrier_uav: Bayraktar TB3 class, 1,600 kg", ref);
+    }
+    if (wanted(filter, "heavy_uav"))
+    {
+        FixedWingReference ref { feet(25000.0), "150-240 KTAS cruise-max", "195 kt", "", "40,000 ft", "", "", "" };
+        ref.light_mass = 5000.0;
+        ref.light_ceiling = "40,000 ft";
+        ref.endurance = "24 h";
+        report(presets::heavy_uav(), "heavy_uav: Bayraktar Akinci class, 6,000 kg", ref);
+    }
+    if (wanted(filter, "tactical_airlifter"))
+    {
+        FixedWingReference ref { 10000.0, "405 kt (750 km/h), cruise M0.68-0.72", "300 kt (555 km/h)", "", "", "", "", "approach 130 kt; tactical landing 770 m" };
+        ref.light_mass = 100000.0;
+        ref.light_ceiling = "40,000 ft";
+        ref.endurance_altitude = 9449.0;
+        ref.endurance_speed = 205.0;
+        ref.endurance = "ferry 8,700 km (11 h 47 min at 205 m/s)";
+        report(presets::tactical_airlifter(), "tactical_airlifter: Airbus A400M class, 141,000 kg", ref);
+        FixedWingParams light = presets::tactical_airlifter();
+        light.mass = 100000.0;
+        const Takeoff to = takeoff(light);
+        const Landing ld = landing(light, 1.0, deg2rad(4.0));
+        std::printf("At 100,000 kg: takeoff roll %.0f m (reference 980 m), over 50 ft %.0f m, landing roll %.0f m, from 50 ft %.0f m (reference 770 m), approach %.0f kt\n\n",
+                    to.ground_roll, to.to_50ft, ld.ground_roll, ld.from_50ft, kt(ld.approach_speed));
+    }
+    if (wanted(filter, "medium_airlifter"))
+    {
+        FixedWingReference ref { feet(22000.0), "362 kt", "", "", "28,000 ft with 42,000 lb payload", "", "", "" };
+        ref.endurance_altitude = feet(24000.0);
+        ref.endurance_speed = 170.0;
+        report(presets::medium_airlifter(), "medium_airlifter: Lockheed Martin C-130J class, 70,300 kg", ref);
+    }
+    if (wanted(filter, "tanker_jet"))
+    {
+        FixedWingReference ref { feet(30000.0), "461 kt (530 mph) cruise", "", "", "", "", "", "" };
+        ref.light_mass = 80000.0;
+        ref.light_ceiling = "50,000 ft";
+        ref.endurance_speed = 237.0;
+        ref.endurance = "ferry 17,700 km (20 h 45 min at 237 m/s)";
+        report(presets::tanker_jet(), "tanker_jet: Boeing KC-135R class, 146,285 kg", ref);
+    }
+    if (wanted(filter, "business_jet"))
+    {
+        FixedWingReference ref { feet(41000.0), "M0.88-0.89", "", "", "", "", "1,974 m field length", "680 m" };
+        ref.light_mass = 30000.0;
+        ref.light_ceiling = "51,000 ft";
+        ref.endurance_speed = 251.0;
+        ref.endurance = "6,000 nm (12 h 18 min at 488 kt)";
+        report(presets::business_jet(), "business_jet: Bombardier Global 6000 class, 45,132 kg", ref);
     }
 
     if (wanted(filter, "attack_helicopter"))

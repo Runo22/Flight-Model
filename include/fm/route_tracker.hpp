@@ -63,14 +63,24 @@ namespace fm
         // Resolves a waypoint altitude to an absolute value. `fallback` is used for Keep.
         static double resolve_altitude(const Waypoint& wp, const TerrainMonitor& terrain, double lookahead, double fallback);
         double altitude_target(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const;
-        // Climb (+) or descent gradient of the altitude profile on the current leg (0 with
-        // VerticalProfile::Immediate): the vertical speed feedforward per m flown.
-        double profile_gradient(const TerrainMonitor& terrain, double lookahead, double fallback) const;
+        // Climb (+) or descent gradient of the altitude profile here (0 with
+        // VerticalProfile::Immediate, and with ClimbCruiseDescend before the top of descent):
+        // the vertical speed feedforward per m flown.
+        double profile_gradient(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const;
 
         // Moves to the next leg. Returns false when the route is complete.
         bool advance(const Vec3& position, double current_altitude_target);
 
     private:
+        struct Descent
+        {
+            double altitude = 0.0;   // m, target now
+            bool descending = false; // past the top of descent
+        };
+        // VerticalProfile::ClimbCruiseDescend: the cruise level of the leg, and below it the
+        // descent path that meets every waypoint altitude ahead.
+        Descent descent_profile(const LegProgress& lp, const TerrainMonitor& terrain, double lookahead, double fallback) const;
+
         Route route_;
         std::size_t index_ = 0;
         Waypoint leg_start_wp_ {};

@@ -117,6 +117,11 @@ namespace fm
         }
     }
 
+    void RotorcraftAgent::use_default_speed()
+    {
+        speed_target_ = p_.cruise_speed;
+    }
+
     void RotorcraftAgent::hover()
     {
         if (on_ground_)

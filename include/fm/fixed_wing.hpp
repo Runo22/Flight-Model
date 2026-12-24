@@ -51,6 +51,9 @@ namespace fm
         // Speed target in TAS (m/s), CAS (m/s) or Mach. CAS and Mach targets are held while
         // the altitude changes (the true airspeed follows).
         void set_speed(double speed, SpeedRef ref = SpeedRef::True);
+        // Forgets the commanded speed: back to the cruise schedule, and the endurance speed in
+        // orbits.
+        void use_default_speed();
         // Fuel on board (kg, clamped to the capacity): refuelling, or a different load. Empty
         // tanks stop the engines; fuel restarts them.
         void set_fuel(double fuel);
@@ -242,6 +245,7 @@ namespace fm
         double loiter_radius_default() const;
         // Speed flown without a command: the cruise schedule, or the endurance speed in orbits.
         double default_speed(const AtmosphereSample& atm) const;
+        double default_descent_angle() const; // rad
         double cruise_speed_at(const AtmosphereSample& atm) const; // TAS of the cruise schedule
         double loiter_calibrated_speed() const;
         double approach_speed(double density) const;

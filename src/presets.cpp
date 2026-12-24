@@ -1,5 +1,10 @@
 #include "fm/presets.hpp"
 
+#include <array>
+#include <initializer_list>
+#include <string>
+#include <utility>
+
 #include "fm/math.hpp"
 
 namespace fm::presets
@@ -452,6 +457,31 @@ namespace fm::presets
         return p;
     }
 
+    FixedWingParams stealth_fighter()
+    {
+        FixedWingParams p = twin_engine_fighter(); // the same class of handling
+        p.name = "stealth_fighter";                // TUSAS KAAN class
+        p.mass = 27000.0;                          // internal weapons and fuel (estimate; MTOW 34,750 kg)
+        p.wing_area = 71.6;
+        p.cl_alpha = 3.4;
+        p.cl_max = 1.5;
+        p.cd0 = 0.0175;
+        p.induced_drag_k = 0.19;
+        p.mach_critical = 0.88;
+        p.wave_drag = 0.017;
+        p.engine.max_thrust = 262400.0;             // 2x F110-GE-129, 29,500 lbf each
+        p.engine.fuel_consumption = 2.15e-5;        // as the F-16's engine
+        p.engine.dry_thrust_fraction = 0.59;
+        p.engine.afterburner_consumption = 5.52e-5;
+        p.engine.density_exponent = 0.69;
+        p.engine.mach_lapse = -0.06;
+        p.fuel_capacity = 9000.0;
+        p.mach_max = 1.8;
+        p.gear_height = 2.3;
+        p.formation_min_separation = 25.0;
+        return p;
+    }
+
     FixedWingParams turboprop_trainer()
     {
         FixedWingParams p;
@@ -761,6 +791,322 @@ namespace fm::presets
         return p;
     }
 
+    FixedWingParams light_uav()
+    {
+        FixedWingParams p = male_uav_common();
+        p.name = "light_uav"; // Bayraktar TB2 class
+        p.mass = 700.0;       // maximum takeoff weight
+        p.wing_area = 10.0;   // 12 m span, aspect ratio ~14 (area estimated)
+        p.cd0 = 0.042;
+        p.induced_drag_k = 0.028;
+        p.engine.max_power = 74.6e3; // 100 hp piston engine
+        p.engine.critical_altitude = 0.0;
+        p.engine.density_exponent = 1.0;
+        p.engine.static_thrust = 1700.0;
+        p.engine.fuel_consumption = 8.9e-8;
+        p.fuel_capacity = 216.0; // 300 l of petrol
+        p.cruise_speed = 41.2;
+        p.max_speed = 61.7; // 120 kt
+        p.gear_height = 0.9;
+        p.retractable_gear = false;
+        p.gear_dcd0 = 0.0;
+        p.gear_up_height = 0.0;
+        p.taxi_turn_radius = 6.0;
+        p.formation_min_separation = 40.0;
+        p.engine.prop_efficiency = 0.7;
+        return p;
+    }
+
+    FixedWingParams carrier_uav()
+    {
+        FixedWingParams p = male_uav_common();
+        p.name = "carrier_uav"; // Bayraktar TB3 class
+        p.mass = 1600.0;        // maximum takeoff weight
+        p.wing_area = 14.0;     // 14 m span, aspect ratio ~14 (area estimated)
+        p.cd0 = 0.037;
+        p.induced_drag_k = 0.032;
+        p.engine.max_power = 126.8e3; // 1x PD170, 170 hp
+        p.engine.static_thrust = 3200.0;
+        p.fuel_capacity = 350.0;
+        p.cruise_speed = 61.7; // 120 KTAS
+        p.cruise_altitude = 6096.0;
+        p.max_speed = 66.9; // 130 kt
+        p.gear_height = 1.1;
+        p.taxi_turn_radius = 7.0;
+        p.formation_min_separation = 50.0;
+        return p;
+    }
+
+    FixedWingParams heavy_uav()
+    {
+        FixedWingParams p = male_uav_common();
+        p.name = "heavy_uav"; // Bayraktar Akinci class (2x 750 hp)
+        p.mass = 6000.0;      // maximum takeoff weight
+        p.wing_area = 32.0;   // 20 m span, aspect ratio ~12.5 (area estimated)
+        p.cd0 = 0.025;
+        p.induced_drag_k = 0.031;
+        p.engine.max_power = 1.119e6; // 2x AI-450, 750 hp each
+        p.engine.static_thrust = 20000.0;
+        p.engine.critical_altitude = 0.0;
+        p.engine.density_exponent = 0.68;
+        p.engine.fuel_consumption = 9.0e-8;
+        p.fuel_capacity = 2000.0;
+        p.climb_rate_max = 10.0;
+        p.descent_rate_max = 10.0;
+        p.roll_rate_max = deg2rad(30.0);
+        p.cruise_speed = 77.2; // 150 KTAS
+        p.cruise_altitude = 7620.0;
+        p.max_speed = 100.3; // 195 kt
+        p.mach_max = 0.5;
+        p.gear_height = 1.8;
+        p.taxi_turn_radius = 10.0;
+        p.formation_min_separation = 70.0;
+        return p;
+    }
+
+    // --- Large military and business aircraft -------------------------------------------------
+
+    namespace
+    {
+        // Handling shared by the four-engined military transports.
+        FixedWingParams heavy_aircraft_common()
+        {
+            FixedWingParams p;
+            p.load_factor_max = 1.6;
+            p.load_factor_min = 0.4;
+            p.bank_max = deg2rad(30.0);
+            p.nav_bank = deg2rad(25.0);
+            p.roll_rate_max = deg2rad(9.0);
+            p.climb_angle_max = deg2rad(9.0);
+            p.descent_angle_max = deg2rad(6.0);
+            p.rotation_rate = deg2rad(3.0);
+            p.rolling_friction = 0.02;
+            p.taxi_speed = 9.0;
+            p.roll_time_constant = 1.1;
+            p.gamma_time_constant = 2.6;
+            p.heading_time_constant = 4.0;
+            p.altitude_time_constant = 10.0;
+            p.speed_time_constant = 15.0;
+            p.l1_period = 25.0;
+            p.min_terrain_clearance = 300.0;
+            p.terrain_lookahead = 30.0;
+            p.retractable_gear = true;
+            p.gear_dcd0 = 0.02;
+            p.gear_up_height = 15.0;
+            p.gear_transit_time = 10.0;
+            p.decision_height = 60.0;
+            p.pattern_height = 450.0;
+            return p;
+        }
+    } // namespace
+
+    FixedWingParams tactical_airlifter()
+    {
+        FixedWingParams p = heavy_aircraft_common();
+        p.name = "tactical_airlifter"; // Airbus A400M class
+        p.mass = 141000.0;             // maximum takeoff weight
+        p.wing_area = 221.5;           // 42.4 m span, aspect ratio 8.1
+        p.cl0 = 0.3;
+        p.cl_alpha = 5.0;
+        p.cl_max = 1.7;
+        p.cd0 = 0.024;
+        p.induced_drag_k = 0.047;
+        p.mach_critical = 0.68;
+        p.wave_drag = 0.05;
+        p.flaps_dcl0 = 0.8;
+        p.flaps_dcl_max = 1.2;
+        p.flaps_dcd0 = 0.03;
+        p.speedbrake_dcd0 = 0.02;
+        p.engine.type = EngineType::Propeller;
+        p.engine.max_power = 32.8e6; // 4x TP400-D6, 11,000 shp each
+        p.engine.static_thrust = 400000.0;
+        p.engine.prop_efficiency = 0.85;
+        p.engine.density_exponent = 0.65;
+        p.engine.spool_time = 1.5;
+        p.engine.idle_throttle = 0.04;
+        p.engine.fuel_consumption = 6.5e-8;
+        p.fuel_capacity = 50500.0;
+        p.climb_rate_max = 15.0;
+        p.descent_rate_max = 18.0;
+        p.cruise_speed = 205.0; // Mach 0.68
+        p.cruise_altitude = 9449.0;
+        p.max_speed = 154.3; // 300 KCAS
+        p.mach_max = 0.72;
+        p.gear_height = 2.8;
+        p.taxi_turn_radius = 15.0;
+        p.takeoff_climb_height = 600.0;
+        p.flaps_up_height = 200.0;
+        p.formation_min_separation = 80.0;
+        p.final_approach_distance = 10000.0;
+        p.touchdown_distance = 250.0;
+        p.approach_speed_factor = 1.25;
+        p.flare_height = 9.0;
+        p.touchdown_sink_rate = 0.9;
+        p.brake_deceleration = 3.5;
+        p.engine.critical_altitude = 5000.0;
+        return p;
+    }
+
+    FixedWingParams medium_airlifter()
+    {
+        FixedWingParams p = heavy_aircraft_common();
+        p.name = "medium_airlifter"; // Lockheed Martin C-130J class
+        p.mass = 70300.0;            // 155,000 lb
+        p.wing_area = 162.1;         // 40.4 m span, aspect ratio 10.1
+        p.cl0 = 0.3;
+        p.cl_alpha = 5.3;
+        p.cl_max = 1.6;
+        p.cd0 = 0.0245;
+        p.induced_drag_k = 0.038;
+        p.mach_critical = 0.62;
+        p.wave_drag = 0.05;
+        p.flaps_dcl0 = 0.7;
+        p.flaps_dcl_max = 1.1;
+        p.flaps_dcd0 = 0.03;
+        p.engine.type = EngineType::Propeller;
+        p.engine.max_power = 14.02e6; // 4x AE 2100D3, 4,700 shp each
+        p.engine.static_thrust = 230000.0;
+        p.engine.prop_efficiency = 0.85;
+        p.engine.density_exponent = 1.1;
+        p.engine.spool_time = 1.5;
+        p.engine.idle_throttle = 0.04;
+        p.engine.fuel_consumption = 7.6e-8;
+        p.fuel_capacity = 20800.0;
+        p.climb_rate_max = 11.0;
+        p.descent_rate_max = 15.0;
+        p.cruise_speed = 170.0; // 330 KTAS
+        p.cruise_altitude = 6706.0;
+        p.max_speed = 128.6; // 250 KCAS
+        p.mach_max = 0.64;
+        p.gear_height = 2.0;
+        p.taxi_turn_radius = 12.0;
+        p.takeoff_climb_height = 600.0;
+        p.flaps_up_height = 180.0;
+        p.formation_min_separation = 70.0;
+        p.final_approach_distance = 9000.0;
+        p.touchdown_distance = 200.0;
+        p.approach_speed_factor = 1.25;
+        p.flare_height = 8.0;
+        p.touchdown_sink_rate = 0.9;
+        p.brake_deceleration = 3.0;
+        p.engine.critical_altitude = 4500.0;
+        return p;
+    }
+
+    FixedWingParams tanker_jet()
+    {
+        FixedWingParams p = heavy_aircraft_common();
+        p.name = "tanker_jet"; // Boeing KC-135R class
+        p.mass = 146285.0;     // maximum takeoff weight, 322,500 lb
+        p.wing_area = 226.0;   // 39.9 m span, aspect ratio 7.0, 35 deg sweep
+        p.cl0 = 0.2;
+        p.cl_alpha = 4.6;
+        p.cl_max = 1.35;
+        p.cd0 = 0.0165;
+        p.induced_drag_k = 0.055;
+        p.mach_critical = 0.80;
+        p.wave_drag = 0.03;
+        p.flaps_dcl0 = 0.55;
+        p.flaps_dcl_max = 0.75;
+        p.flaps_dcd0 = 0.025;
+        p.speedbrake_dcd0 = 0.02;
+        p.engine.type = EngineType::Jet;
+        p.engine.max_thrust = 384900.0; // 4x F108-CF-100 (CFM56-2), 21,634 lbf each
+        p.engine.density_exponent = 0.85;
+        p.engine.mach_lapse = 0.35;
+        p.engine.spool_time = 4.0;
+        p.engine.idle_throttle = 0.05;
+        p.engine.fuel_consumption = 1.84e-5;
+        p.fuel_capacity = 90700.0;
+        p.climb_rate_max = 13.0;
+        p.descent_rate_max = 15.0;
+        p.cruise_speed = 237.0; // 530 mph
+        p.cruise_altitude = 9144.0;
+        p.max_speed = 180.0; // 350 KCAS
+        p.mach_max = 0.90;
+        p.gear_height = 3.0;
+        p.taxi_turn_radius = 18.0;
+        p.takeoff_climb_height = 900.0;
+        p.flaps_up_height = 300.0;
+        p.formation_min_separation = 100.0;
+        p.final_approach_distance = 12000.0;
+        p.touchdown_distance = 300.0;
+        p.approach_speed_factor = 1.3;
+        p.flare_height = 12.0;
+        p.touchdown_sink_rate = 0.7;
+        p.brake_deceleration = 2.5;
+        return p;
+    }
+
+    FixedWingParams business_jet()
+    {
+        FixedWingParams p;
+        p.name = "business_jet"; // Bombardier Global 6000 class
+        p.mass = 45132.0;        // maximum takeoff weight, 99,500 lb
+        p.wing_area = 94.9;      // 28.7 m span, aspect ratio 8.7
+        p.cl0 = 0.2;
+        p.cl_alpha = 5.0;
+        p.cl_max = 1.5;
+        p.cd0 = 0.0185;
+        p.induced_drag_k = 0.044;
+        p.mach_critical = 0.85;
+        p.wave_drag = 0.06;
+        p.flaps_dcl0 = 0.7;
+        p.flaps_dcl_max = 0.8;
+        p.flaps_dcd0 = 0.025;
+        p.speedbrake_dcd0 = 0.025;
+        p.engine.type = EngineType::Jet;
+        p.engine.max_thrust = 131200.0; // 2x BR710A2-20, 14,750 lbf each
+        p.engine.density_exponent = 0.75;
+        p.engine.mach_lapse = 0.3;
+        p.engine.spool_time = 3.0;
+        p.engine.idle_throttle = 0.05;
+        p.engine.fuel_consumption = 1.9e-5;
+        p.fuel_capacity = 20400.0;
+        p.load_factor_max = 1.8;
+        p.load_factor_min = 0.3;
+        p.bank_max = deg2rad(30.0);
+        p.nav_bank = deg2rad(25.0);
+        p.roll_rate_max = deg2rad(12.0);
+        p.climb_angle_max = deg2rad(12.0);
+        p.descent_angle_max = deg2rad(6.0);
+        p.climb_rate_max = 20.0;
+        p.descent_rate_max = 18.0;
+        p.cruise_speed = 251.0; // 488 kt, Mach 0.85
+        p.cruise_altitude = 12497.0;
+        p.max_speed = 174.9; // 340 KCAS
+        p.mach_max = 0.89;
+        p.rotation_rate = deg2rad(3.0);
+        p.rolling_friction = 0.02;
+        p.gear_height = 2.4;
+        p.taxi_speed = 9.0;
+        p.taxi_turn_radius = 14.0;
+        p.roll_time_constant = 0.8;
+        p.gamma_time_constant = 2.0;
+        p.heading_time_constant = 3.5;
+        p.altitude_time_constant = 9.0;
+        p.speed_time_constant = 12.0;
+        p.l1_period = 22.0;
+        p.min_terrain_clearance = 300.0;
+        p.terrain_lookahead = 30.0;
+        p.takeoff_climb_height = 900.0;
+        p.flaps_up_height = 200.0;
+        p.formation_min_separation = 60.0;
+        p.retractable_gear = true;
+        p.gear_dcd0 = 0.02;
+        p.gear_up_height = 15.0;
+        p.gear_transit_time = 8.0;
+        p.final_approach_distance = 10000.0;
+        p.touchdown_distance = 300.0;
+        p.approach_speed_factor = 1.3;
+        p.flare_height = 9.0;
+        p.touchdown_sink_rate = 0.7;
+        p.decision_height = 60.0;
+        p.pattern_height = 450.0;
+        p.brake_deceleration = 3.5;
+        return p;
+    }
+
     RotorcraftParams attack_helicopter()
     {
         RotorcraftParams p;
@@ -902,6 +1248,132 @@ namespace fm::presets
             p.deck_spots.push_back(DeckSpot { { -8.0, y, 20.0 }, 0.0 });
         }
         return p;
+    }
+
+    // --- Lookup by name ----------------------------------------------------------------------
+
+    namespace
+    {
+        struct Entry
+        {
+            std::string_view name;
+            VehicleParams (*make)();
+            std::initializer_list<std::string_view> aircraft; // as written by normalized()
+        };
+
+        template <auto Preset>
+        VehicleParams make()
+        {
+            return Preset();
+        }
+
+        const auto& catalog()
+        {
+            static const std::initializer_list<Entry> entries = {
+                { "fast_jet", make<fast_jet>, {} },
+                { "airliner_jet", make<airliner_jet>, { "a320", "b737", "e7", "e7t", "airliner" } },
+                { "regional_turboprop", make<regional_turboprop>, { "atr72", "cn235", "c295" } },
+                { "light_propeller", make<light_propeller>, { "c172", "cessna172" } },
+                { "multirotor", make<multirotor>, { "quadcopter", "drone" } },
+                { "single_engine_fighter", make<single_engine_fighter>, { "f16", "f16c", "f16d" } },
+                { "twin_engine_fighter", make<twin_engine_fighter>, { "f15", "f15c", "f15e", "f18", "fa18", "f22" } },
+                { "stealth_fighter", make<stealth_fighter>, { "kaan", "tfx", "mmu" } },
+                { "turboprop_trainer", make<turboprop_trainer>, { "hurkus" } },
+                { "jet_trainer", make<jet_trainer>, { "hurjet", "t50" } },
+                { "jet_uav", make<jet_uav>, { "kizilelma", "anka3" } },
+                { "propeller_uav", make<propeller_uav>, { "anka", "ankas" } },
+                { "twin_propeller_uav", make<twin_propeller_uav>, { "aksungur" } },
+                { "light_uav", make<light_uav>, { "tb2", "bayraktartb2" } },
+                { "carrier_uav", make<carrier_uav>, { "tb3", "bayraktartb3" } },
+                { "heavy_uav", make<heavy_uav>, { "akinci" } },
+                { "tactical_airlifter", make<tactical_airlifter>, { "a400", "a400m" } },
+                { "medium_airlifter", make<medium_airlifter>, { "c130", "c130j", "hercules" } },
+                { "tanker_jet", make<tanker_jet>, { "kc135", "kc135r" } },
+                { "business_jet", make<business_jet>, { "global6000", "hsoj" } },
+                { "attack_helicopter", make<attack_helicopter>, { "t129", "atak" } },
+                { "heavy_attack_helicopter", make<heavy_attack_helicopter>, { "ah64", "ah64d", "apache" } },
+                { "transport_helicopter", make<transport_helicopter>, { "ch47", "ch47f", "chinook" } },
+                { "carrier_ship", make<carrier_ship>, { "tcganadolu", "anadolu", "lhd" } },
+            };
+            return entries;
+        }
+
+        // Lower case letters and digits only; Turkish letters (UTF-8) as their plain ones.
+        std::string normalized(std::string_view text)
+        {
+            static constexpr std::array<std::pair<std::string_view, char>, 12> kTurkish = { {
+                { "\xC4\xB1", 'i' }, // dotless i
+                { "\xC4\xB0", 'i' }, // I with a dot
+                { "\xC4\x9F", 'g' },
+                { "\xC4\x9E", 'g' },
+                { "\xC5\x9F", 's' },
+                { "\xC5\x9E", 's' },
+                { "\xC3\xBC", 'u' },
+                { "\xC3\x9C", 'u' },
+                { "\xC3\xB6", 'o' },
+                { "\xC3\x96", 'o' },
+                { "\xC3\xA7", 'c' },
+                { "\xC3\x87", 'c' },
+            } };
+            std::string out;
+            for (std::size_t i = 0; i < text.size(); ++i)
+            {
+                const char c = text[i];
+                if (c >= 'A' && c <= 'Z')
+                {
+                    out += static_cast<char>(c - 'A' + 'a');
+                }
+                else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                {
+                    out += c;
+                }
+                else
+                {
+                    for (const auto& [letter, plain] : kTurkish)
+                    {
+                        if (text.substr(i, 2) == letter)
+                        {
+                            out += plain;
+                            ++i;
+                            break;
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+    } // namespace
+
+    std::optional<VehicleParams> find(std::string_view name)
+    {
+        const std::string wanted = normalized(name);
+        if (wanted.empty())
+        {
+            return std::nullopt;
+        }
+        for (const Entry& e : catalog())
+        {
+            bool match = normalized(e.name) == wanted;
+            for (const std::string_view aircraft : e.aircraft)
+            {
+                match = match || aircraft == wanted;
+            }
+            if (match)
+            {
+                return e.make();
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::vector<std::string_view> names()
+    {
+        std::vector<std::string_view> out;
+        for (const Entry& e : catalog())
+        {
+            out.push_back(e.name);
+        }
+        return out;
     }
 
 } // namespace fm::presets
