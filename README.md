@@ -71,6 +71,7 @@ docs/EXTENDING.md           adding a new vehicle type (Turkish)
 docs/NAVIGATION.md          go to / loiter / routes / takeoff and landing examples (Turkish)
 docs/PRESETS.md             presets: references, measured performance, tuning (Turkish)
 docs/DEMOS.md               live flight demos around Ankara (Turkish)
+docs/UYARILAR.md            what to watch out for when embedding it (Turkish)
 ```
 
 Every agent runs the same pipeline each step:
@@ -337,6 +338,39 @@ if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { sho
   types, `ui.runways()` the runways.
 * In a plugin, drop every `Control` and answer before the DLL is unloaded.
 
+What to watch out for is collected in [`docs/UYARILAR.md`](docs/UYARILAR.md) (Turkish).
+
+### Text commands
+
+`fm/ecs/commands.hpp`: the same orders as text, for a console, a chat line or a scenario file.
+
+```cpp
+#include "fm/ecs/commands.hpp"
+std::string answer = fm::ecs::command(world, "hurjet 12 takeoff; goto 40.3 32.7 5000; land izmir");
+// "OK Hurjet_Block2_0012_Ankara: Takeoff; GoTo 40.3 32.7 5000; Land izmir", or "[ERR] ..."
+ui.command("viper* land akinci");              // the same from another thread, see Control
+```
+
+```
+list viper                                     aircraft with their numbers and orders
+h1 = hurjet 12                                 a call sign; "wings = wing 1, wing 2" for several
+h1 loiter izmir 3000 radius=2000               values in the order of the catalogue, or by name
+h1 then wait 600; land                         after the orders it has
+select h1                                      whom commands without a name are for
+kaan lead formup viper* echelon_right spacing=60
+h1 autopilot; takeoff                          an aircraft of the game, its type from its name
+spawn f16 "Viper 5" akinci along=60            a new aircraft at a runway, or at a point in the air
+help goto                                      also: types, runways, status, cancel, pause, resume
+```
+
+* Names can be long: any parts of it that fit only one aircraft are enough. Numbers count as a
+  whole ("viper 1" is not Viper-12, "12" is `0012`). When several fit, the answer names them.
+  `#612`, `viper*`, `all` and lists with commas work too. In C++: `find_entity()`,
+  `find_entities()` and `set_callsign()` in `fm/ecs/entities.hpp`.
+* Nothing is ordered when a part of the command is wrong. Several lines are a script, carried out
+  up to the first error.
+* `add_command()` adds commands of the host, `set_spawner()` its own way to create aircraft.
+
 ### Flecs upgrades
 
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and
@@ -436,7 +470,8 @@ speed in the game: a formation that forms up and splits (two land, one orbits), 
 circuit with taxiing, a waypoint tour, a four-ship flypast over Anitkabir, converging traffic,
 a low-level helicopter flight, landings from high above the field, a UAV station relief and
 more. Each scenario gives its first commands and registers logic that runs
-every frame for the later ones. They need the game's headers; the `fm_resim_*` tests fly
+every frame for the later ones; the simple ones are scripts of text commands. They need the
+game's headers; the `fm_resim_*` tests fly
 them against a stand-in of those (`tests/resim/stub`). See
 [`docs/DEMOS.md`](docs/DEMOS.md) (Turkish).
 
