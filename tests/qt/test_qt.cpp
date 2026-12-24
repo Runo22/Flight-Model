@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -17,6 +18,7 @@
 #include <QThread>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -251,6 +253,23 @@ TEST_CASE("qt link: what changes while the game's time stands still")
     CHECK(ui.link.find(viper.id())->paused);
 }
 
+TEST_CASE("qt link: an answer that takes its time")
+{
+    Ui ui;
+    std::vector<flecs::entity> all;
+    EntityIds ids;
+    for (int i = 0; i < 4; ++i)
+    {
+        all.push_back(ui.flying(("Viper " + std::to_string(i)).c_str(), presets::fast_jet(), { 40.30 + 0.05 * i, 32.55, 4000.0 }, 90.0, 200.0));
+        ids += all.back().id();
+    }
+    ui.frames(2);
+    const int number = ui.link.order(ids, { { "Hold", {} } });
+    ui.link.poll(); // no frame of the game yet
+    CHECK(ui.link.pending() == 1 && ui.answers.empty());
+    CHECK(ui.answer(number).what == QLatin1String("4 aircraft: Hold"));
+}
+
 TEST_CASE("qt link: names of entities outside the list are asked for once")
 {
     Ui ui;
@@ -404,6 +423,10 @@ TEST_CASE("qt editor: points, numbers and choices")
     editor.setOrder(QLatin1String("Land"));
     auto* runway = child<QComboBox>(editor, "runway");
     CHECK(runway->findText(QLatin1String("Esenboga")) >= 0);
+
+    editor.setOrder(QLatin1String("Loiter"));
+    editor.setValue(QLatin1String("clockwise"), QLatin1String("false"));
+    CHECK(editor.form().values.at("clockwise") == "false");
 
     // Leaders by name, sent by number; not oneself.
     editor.setOrder(QLatin1String("Follow"));
@@ -797,6 +820,68 @@ TEST_CASE("qt panel: event log and console")
     CHECK(ui.rows().isEmpty());
     CHECK(!log->toPlainText().contains(QLatin1String("Konya")));
     CHECK(ui.text("title") == QLatin1String("The flight model is not loaded"));
+}
+
+TEST_CASE("qt panel: its context menu and the one of \"More\"")
+{
+    std::unique_ptr<PanelUi> ui = std::make_unique<PanelUi>();
+    ui->click(1);
+    auto* more = child<QPushButton>(ui->panel, "more");
+    Q_EMIT more->menu()->aboutToShow();
+    CHECK(pick(*more->menu(), QLatin1String("Land/Konya")));
+    ui->frames(2);
+    CHECK(ui->orders_of(ui->two).size() == 1 && ui->orders_of(ui->one).isEmpty());
+
+    const auto open = [&](int row) {
+        Q_EMIT ui->table->customContextMenuRequested(ui->table->visualRect(ui->table->model()->index(row, 0)).center());
+        return qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    };
+    QMenu* popup = open(1);
+    CHECK(popup && pick(*popup, QLatin1String("Cancel orders")));
+    ui->frames(2);
+    CHECK(ui->orders_of(ui->two).isEmpty());
+    if (popup)
+    {
+        popup->close();
+    }
+    ui->frames(1);
+    // Nobody there.
+    Q_EMIT ui->table->customContextMenuRequested(QPoint(5, ui->table->height() - 5));
+    CHECK(!QApplication::activePopupWidget());
+    // The panel goes while its menu is open.
+    CHECK(open(1));
+    ui.reset();
+    QApplication::processEvents();
+    CHECK(!QApplication::activePopupWidget());
+}
+
+TEST_CASE("qt panel: how orders end, and the commands typed before")
+{
+    PanelUi ui;
+    auto* log = child<QPlainTextEdit>(ui.panel, "log");
+    auto* line = child<QLineEdit>(ui.panel, "command");
+    const auto type = [&](const char* text) {
+        line->setText(QLatin1String(text));
+        Q_EMIT line->returnPressed();
+        ui.frames(2);
+    };
+    ui.parked("Eagle", presets::fast_jet(), kWest);
+    type("viper 1 wait 0.2");
+    type("eagle takeoff konya"); // stands somewhere else
+    ui.frames(10);
+    CHECK(log->toPlainText().contains(QLatin1String("Viper 1: Wait 0.2 finished")));
+    CHECK(log->toPlainText().contains(QLatin1String("Eagle: Takeoff konya failed (not at Konya)")));
+
+    const auto key = [&](int code) {
+        QKeyEvent press(QEvent::KeyPress, code, Qt::NoModifier);
+        QApplication::sendEvent(line, &press);
+        return line->text();
+    };
+    CHECK(key(Qt::Key_Up) == QLatin1String("eagle takeoff konya"));
+    CHECK(key(Qt::Key_Up) == QLatin1String("viper 1 wait 0.2"));
+    CHECK(key(Qt::Key_Up) == QLatin1String("viper 1 wait 0.2"));
+    CHECK(key(Qt::Key_Down) == QLatin1String("eagle takeoff konya"));
+    CHECK(key(Qt::Key_Down).isEmpty());
 }
 
 TEST_CASE("qt panel: many aircraft")
