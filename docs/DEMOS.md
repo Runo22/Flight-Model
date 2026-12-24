@@ -28,12 +28,10 @@ metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klas
 
 ```cpp
 // Yüklerken
-fm::ecs::load(world);
-fm::ecs::set_geo_origin(world, 39.93, 32.80);               // isteğe bağlı: yoksa bind_world koyar
-fm::ecs::bind_geo_transform<resim::core::Transform>(world);
-bind_world(world);                                          // DemoSetup ile ayarlanabilir
+fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // modül, merkez, Transform
+bind_world(world);                                             // DemoSetup ile ayarlanabilir
 
-const std::string title = demo::run_scenario("flypast");     // başlık ya da "[ERR] ..." metni
+const std::string title = demo::run_scenario("flypast");       // başlık ya da "[ERR] ..." metni
 
 // Kaldırırken
 unbind_world();
@@ -81,7 +79,7 @@ Hata varsa cevap `[ERR]` ile başlar. `bind_world()` metin komutlarına şunlar�
 | `scenarios [parça]` | Senaryoları ve hangilerinin çalıştığını listeler |
 | `spawn <platform> <ad> <yer>` | Oyunun prefab'ıyla uçak koyar (Hurjet, Kaan, F-16, TB2, Anka-3, T129 ...) |
 
-Diğer komutlar README'deki "Text commands" bölümünde ve `help` cevabındadır. Uzun varlık
+Diğer komutlar [`KILAVUZ.md`](KILAVUZ.md#5-metin-komutları) içinde ve `help` cevabındadır. Uzun varlık
 adlarının tamamı gerekmez: `Hurjet_Block2_0012_Ankara` için `hurjet 12` yeter. Sık kullanılan
 birine çağrı adı verilebilir: `h1 = hurjet 12`. Dikkat edilecekler: [UYARILAR.md](UYARILAR.md).
 

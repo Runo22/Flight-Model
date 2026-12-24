@@ -1,6 +1,7 @@
 # Uyarılar
 
-Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar.
+Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullanımın kendisi:
+[`KILAVUZ.md`](KILAVUZ.md).
 
 ## Arayüz (`Control`)
 

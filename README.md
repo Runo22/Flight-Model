@@ -8,9 +8,41 @@ velocity, heading/pitch/roll, speeds (TAS, CAS, Mach), g, accelerations, angle o
 and sideslip every frame. Speeds can be commanded as TAS, CAS or Mach. No pilot inputs are required: each
 agent contains its own autopilot.
 
+## Quick start
+
+A game with a latitude / longitude transform connects in one call, then tells its aircraft what to
+do:
+
+```cpp
+#include "fm/ecs/commands.hpp"
+#include "fm/ecs/orders.hpp"
+#include "fm/presets.hpp"
+
+// game::Transform { latitude_deg, longitude_deg, alt_m, roll_deg, pitch_deg, yaw_deg, ... }
+fm::ecs::connect<game::Transform>(world, 39.93, 32.80);
+fm::ecs::add_turkish_runways(world);
+
+fm::ecs::attach_geo(jet, fm::presets::jet_trainer(), {40.20, 32.60, 3000.0}, 90.0, 150.0, false);
+fm::ecs::order(jet, fm::ecs::GoTo{{40.30, 32.70, 5000.0}}, fm::ecs::Land{"Izmir"});
+fm::ecs::command(world, "jet loiter 40.1 32.6 3000 radius=2000; land esenboga"); // as text, instead of these orders
+```
+
+| To | use | |
+|---|---|---|
+| tell an aircraft what to do | `fm/ecs/orders.hpp` | [Orders](#orders) |
+| fly the game's own aircraft when the game lets go of them | `fm/ecs/autopilot.hpp` | [Autopilot](#autopilot) |
+| build a panel or a menu, on any thread | `fm/ecs/control.hpp`, `catalogue.hpp` | [Control layer](#control-layer-for-user-interfaces) |
+| give orders as text | `fm/ecs/commands.hpp`, `entities.hpp` | [Text commands](#text-commands) |
+| fly routes and patterns of your own | `fm::ecs::agent(e)` | [Behaviours](#behaviours), [`docs/NAVIGATION.md`](docs/NAVIGATION.md) |
+
+**Türkçe:** entegrasyondan metin komutlarına kadar hepsi [`docs/KILAVUZ.md`](docs/KILAVUZ.md),
+dikkat edilecekler [`docs/UYARILAR.md`](docs/UYARILAR.md) içinde.
+
+## Vehicles
+
 | Vehicle class | Model | Presets |
 |---|---|---|
-| Fixed-wing | Point-mass (3-DOF) flight dynamics with lift/drag polar, jet (afterburner, ram effect) or propeller thrust, thrust lapse with altitude (turbocharged / flat-rated engines keep their rating up to a critical altitude), ISA atmosphere, load-factor/stall/bank limits; attitude derived from angle of attack and bank | `single_engine_fighter` (F-16C class), `twin_engine_fighter` (F-15C class), `turboprop_trainer` (Hürkuş class), `jet_trainer` (Hürjet class), `jet_uav` (Kızılelma class), `propeller_uav` (Anka-S class), `twin_propeller_uav` (Aksungur class); generic: `fast_jet`, `airliner_jet`, `regional_turboprop`, `light_propeller` |
+| Fixed-wing | Point-mass (3-DOF) flight dynamics with lift/drag polar, jet (afterburner, ram effect) or propeller thrust, thrust lapse with altitude (turbocharged / flat-rated engines keep their rating up to a critical altitude), ISA atmosphere, load-factor/stall/bank limits; attitude derived from angle of attack and bank | `single_engine_fighter` (F-16C class), `twin_engine_fighter` (F-15C class), `turboprop_trainer` (Hürkuş class), `jet_trainer` (Hürjet class), `jet_uav` (Kızılelma class), `propeller_uav` (Anka-S class), `twin_propeller_uav` (Aksungur class); more (Kaan, TB2, TB3, Akıncı, A400M, C-130, KC-135R, Global 6000 classes) and generic ones in `fm/presets.hpp`; by name: `presets::find("tb2")` |
 | Helicopter | Thrust-vector dynamics with power-limited performance (momentum theory, ground effect, profile and parasite power, engine and transmission limits), banked turns, sideways/rearward limits | `attack_helicopter` (T129 ATAK class), `heavy_attack_helicopter` (AH-64D class), `transport_helicopter` (CH-47F class) |
 | Multirotor | Thrust-vector dynamics: tilts to accelerate, quadratic drag sets top speed | `multirotor` |
 | Ship | Propulsion (power and bollard-pull limited) against hull resistance, first-order (Nomoto) steering with a turning circle, speed loss, drift angle and outward heel in turns, pivoting at rest, optional swell; line-of-sight autopilot, station keeping, running aground | `carrier_ship` (TCG Anadolu class LHD, helicopter / UAV carrier) |
@@ -63,9 +95,15 @@ include/fm/, src/          Flecs-independent core (C++20, builds as C++23 too)
   frames                    ENU <-> engine world frames (Unity, Unreal, Godot, NED)
   geo                       WGS-84 latitude/longitude/altitude <-> local frame
 adapters/flecs/             Flecs module (the only code that includes flecs.h)
+  flight_module             loading, attaching, transforms, formations
+  orders, runways           what an aircraft should do; the runways of Turkish airports
+  autopilot                 takes over aircraft that the game stops moving
+  catalogue, control        orders as data, status and commands for user interfaces
+  entities, commands        entities by parts of their names, text commands
 tests/                      core and Flecs tests (no external test framework)
 examples/                   headless CSV scenarios, Flecs integration, navigation snippets
 examples/resim/             live Ankara demos of the resim plugin (needs the game's headers)
+docs/KILAVUZ.md             guide: integration, orders, autopilot, interfaces, text commands (Turkish)
 docs/ROADMAP.md             roadmap (Turkish)
 docs/EXTENDING.md           adding a new vehicle type (Turkish)
 docs/NAVIGATION.md          go to / loiter / routes / takeoff and landing examples (Turkish)
@@ -165,8 +203,8 @@ Per frame:
 * **Moving an entity**: writing a new position or heading into `FlightPose` / `GeoPose`
   (or into your transform, see `bind_geo_transform`) teleports it; the agent continues
   from there (see [Moving entities](#moving-entities-teleport-respawn)).
-* Systems run in `OnUpdate`: `FollowSystem` (single threaded) then `FlightSystem`
-  (multi-thread safe).
+* Systems run in `OnUpdate`: commands, autopilot, orders, flight sequences, followers and traffic
+  (single threaded), then `FlightSystem` (multi-thread safe). `flight_module.hpp` lists them.
 
 ### Pausing
 
@@ -337,8 +375,6 @@ if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { sho
   with their parameters (kind, unit, default, range, required), `vehicle_types()` the aircraft
   types, `ui.runways()` the runways.
 * In a plugin, drop every `Control` and answer before the DLL is unloaded.
-
-What to watch out for is collected in [`docs/UYARILAR.md`](docs/UYARILAR.md) (Turkish).
 
 ### Text commands
 

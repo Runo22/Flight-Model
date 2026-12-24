@@ -105,9 +105,17 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
   `TrueKnots`). Komutsuz uçuşta CAS/Mach takvimi (`cruise_altitude`) ve yörüngede dayanım hızı.
   Kol lideri en yavaş takipçiye göre hız sınırlar; önce kolu toplar (bekleme yörüngesi),
   sonra göreve gider.
-- **Testler:** 115 çekirdek + 30 Flecs + navigasyon örneği (15 senaryo) + Ankara demoları
-  (9 test) + 2 CSV senaryosu
-  (`sortie`, `flight`) + 2 plugin testi;
+- **Emirler (Flecs):** `order(jet, Takeoff{}, GoTo{...}, Land{"Izmir"})`; aradaki adımları modül
+  tamamlar. Adla pistler (Ankara, İstanbul, İzmir ve Adana'nın gerçek pistleri), olay günlüğü.
+- **Otopilot (Flecs):** oyunun hareket ettirdiği uçağı, oyun durdurunca devralır; oyun hareket
+  ettirince geri verir.
+- **Kontrol katmanı (Flecs):** her iş parçacığından durum listesi, cevaplı komutlar, olaylar;
+  menü ve formlar için emir kataloğu.
+- **Metin komutları (Flecs):** aynı emirler metin ve betik olarak, varlıklar adlarının bir
+  parçasıyla. Kullanım: [`KILAVUZ.md`](KILAVUZ.md).
+- **Testler:** 136 çekirdek + 79 Flecs + navigasyon örneği (15 senaryo) + Ankara demoları
+  (16 test) + 2 CSV senaryosu
+  (`sortie`, `flight`) + plugin ve gömme testleri;
   AddressSanitizer/UBSan temiz.
 
 ## 3. Sonraki fazlar
@@ -179,6 +187,8 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
 
 ### Faz 7 — Araçlar
 - Debug çizimi: rota, L1 hedef noktası, formasyon slotları, arazi tabanı.
+- Qt arayüzü: panel ya da özellik editöründe sağ tık menüsü. Gereken her şey hazır
+  (`fm/ecs/control.hpp`, `catalogue.hpp`); bkz. [`KILAVUZ.md`](KILAVUZ.md#4-kontrol-katmanı-arayüzler-için).
 - ImGui/ImPlot paneli: canlı grafikler (irtifa, hız, yatış, gaz).
 - CSV kayıt + Python ile çizim betikleri.
 
@@ -213,8 +223,7 @@ Helikopter ve drone için iniş / kalkış hazır (Faz 0). Sıradakiler:
 ## 5. Flecs güncelleme prosedürü
 
 1. `cmake -DFM_FLECS_TAG=vX.Y.Z` ile derle.
-2. Derleme hatası varsa yalnızca `adapters/flecs/src/flight_module.cpp` ve
-   `adapters/flecs/include/fm/ecs/flight_module.hpp` güncellenir (çekirdek Flecs görmez).
+2. Derleme hatası varsa yalnızca `adapters/flecs/` altı güncellenir (çekirdek Flecs görmez).
 3. `fm_flecs_tests` çalıştırılır.
 4. Çalışma anındaki Flecs sürüm/kopya kontrolü host'ta yapılır; modül yapmaz.
 
