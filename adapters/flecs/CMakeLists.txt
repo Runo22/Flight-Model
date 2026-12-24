@@ -59,7 +59,7 @@ else()
   endif()
 endif()
 
-add_library(flight_model_flecs src/autopilot.cpp src/catalogue.cpp src/control.cpp
+add_library(flight_model_flecs src/autopilot.cpp src/catalogue.cpp src/commands.cpp src/control.cpp src/entities.cpp
   src/flight_module.cpp src/orders.cpp src/runways.cpp)
 add_library(fm::flecs ALIAS flight_model_flecs)
 target_include_directories(flight_model_flecs PUBLIC

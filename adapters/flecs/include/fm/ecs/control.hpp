@@ -46,8 +46,9 @@ namespace fm::ecs
     struct AircraftStatus
     {
         flecs::entity_t id = 0;
-        std::string name; // "#id" when the entity has none
-        std::string type; // "jet_trainer" (VehicleParams name); empty: no flight AI and no autopilot
+        std::string name;     // "#id" when the entity has none
+        std::string callsign; // see set_callsign(); empty = none
+        std::string type;     // "jet_trainer" (VehicleParams name); empty: no flight AI and no autopilot
         VehicleKind kind = VehicleKind::FixedWing;
         AutopilotState autopilot = AutopilotState::Off;
         // Whether it has a flight AI now. If not, the game moves it and mode and phase mean nothing.
@@ -90,6 +91,8 @@ namespace fm::ecs
     // Carries out forms as order(), or then() with `append`. Nothing is ordered when one of them is
     // unusable. On the world's thread or in a system; from another one: Control::order().
     CommandResult order_forms(flecs::entity e, const std::vector<OrderForm>& forms, bool append = false);
+    // As form_up(), with an answer.
+    CommandResult order_formation(flecs::entity leader, const std::vector<flecs::entity>& wingmen, FormationShape shape = FormationShape::Vic, double spacing = 0.0);
 
     // A handle to a world, cheap to copy. All members can be called on any thread.
     class Control
@@ -118,6 +121,8 @@ namespace fm::ecs
         std::future<CommandResult> disable_autopilot(flecs::entity_t e) const;
         std::future<CommandResult> pause(flecs::entity_t e, bool paused) const;
         std::future<CommandResult> pause_all(bool paused) const;
+        // A text command or script, see fm/ecs/commands.hpp.
+        std::future<CommandResult> command(std::string text) const;
         // Anything else: `command` runs on the world's thread, not in deferred mode (what it changes
         // is there at once). It must not throw or unload the module.
         std::future<CommandResult> run(std::function<CommandResult(flecs::world&)> command) const;
@@ -143,6 +148,8 @@ namespace fm::ecs
         // Called by the module: the singleton, ControlSystem (OnUpdate, single threaded, before the
         // other flight systems) and StatusSystem (PostUpdate, single threaded).
         void register_control(flecs::world& world);
+        // The state right now.
+        std::shared_ptr<const ControlStatus> take_status(const flecs::world& world);
     } // namespace detail
 
 } // namespace fm::ecs

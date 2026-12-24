@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "fm/ecs/entities.hpp"
 #include "fm/ecs/orders.hpp"
 
 namespace fm::ecs
@@ -33,7 +34,7 @@ namespace fm::ecs
         Flag,   // "true" or "false"
         Choice, // one of ParameterInfo::choices
         Runway, // the name of a registered runway or its airport, see runways()
-        Entity, // the name of an entity or "#id", see find_entity()
+        Entity, // whatever find_entity() finds (fm/ecs/entities.hpp)
     };
 
     struct ParameterInfo
@@ -78,15 +79,6 @@ namespace fm::ecs
     // An order in short: "GoTo 40.3 32.7 5000 speed=180", "Land \"Ankara Esenboga 03C\"". Values
     // that are the default are left out.
     std::string to_string(const Order& order);
-
-    // --- Entities by name ------------------------------------------------------------------
-
-    // The entity's name, "#id" when it has none.
-    std::string display_name(flecs::entity e);
-    // The entity called `name`: "#id", else an aircraft (flight AI or autopilot) by its name
-    // without its parents, spelled as in find_runway(), else any entity by its exact path. Empty
-    // when there is none or several aircraft have that name; `error` says which.
-    flecs::entity find_entity(const flecs::world& world, std::string_view name, std::string* error = nullptr);
 
     // --- Aircraft types --------------------------------------------------------------------
 

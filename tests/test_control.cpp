@@ -141,7 +141,7 @@ TEST_CASE("control: orders from forms, and what is wrong with a form")
     {
         ecs::attach_geo(e, presets::jet_trainer(), kNorth, 0.0, 150.0, false);
     }
-    CHECK(contains(made(g, { "Follow", { { "leader", "red" } } }), "several aircraft are called 'red': #"));
+    CHECK(contains(made(g, { "Follow", { { "leader", "red" } } }), "'red' fits several: #"));
     CHECK(ecs::find_entity(g.world, "#" + std::to_string(static_cast<std::uint32_t>(b.id()))) == b);
 }
 

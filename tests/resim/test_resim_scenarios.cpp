@@ -10,6 +10,8 @@
 #include <functional>
 #include <string>
 
+#include "fm/ecs/commands.hpp"
+#include "fm/ecs/control.hpp"
 #include "fm/ecs/flight_module.hpp"
 #include "helpers.hpp"
 #include "scenarios.hpp"
@@ -123,6 +125,8 @@ namespace
         check(pose(kaan).mode == fm::FlightMode::Loiter && distance(kaan, 40.0668, 32.5555) < 7000.0, "Kaan orbits Akinci");
         check(slot_error(g["Kaan Wing-1"], kaan, fm::formation::vic(0, 40.0)) < 60.0 && slot_error(g["Kaan Wing-2"], kaan, fm::formation::vic(1, 40.0)) < 60.0, "both Anka-3 in their vic slots");
         check(orbits(g["Hurkus Golbasi"], 39.99, 32.64, 2000.0, 6000.0, 300.0), "Hurkus orbits Golbasi at 6,000 m, 2 km radius");
+        const auto* list = g["Hurkus Golbasi"].try_get<resim::core::WaypointList>();
+        check(list && list->waypoints.size() == 1 && std::abs(list->waypoints[0].latitude_deg - 39.99) < 1e-6 && std::abs(list->waypoints[0].altitude_m - 6000.0) < 0.01, "WaypointList shows the center of the ordered orbit");
     }
 
     void syria_orbit()
@@ -337,6 +341,53 @@ namespace
         check(fm::ecs::orders(a400).empty() && pose(a400).phase == fm::FlightPhase::Parked, "spawned again: no orders left");
     }
 
+    // Text commands: through run_scenario(), and as run / stop / scenarios in command().
+    void commands()
+    {
+        Game g;
+        const auto says = [](const std::string& answer, const char* begin) {
+            const bool ok = answer.starts_with(begin);
+            if (!ok)
+            {
+                std::printf("  got: %s\n", answer.c_str());
+            }
+            return ok;
+        };
+        check(says(demo::run_scenario("Syria Orbit"), "Hurjet orbit over northern Syria"), "the name of a scenario in another spelling");
+        check(says(demo::run_scenario("hurjet syria then wait 600; land akinci"), "OK Hurjet Syria: then Wait 600; Land akinci"), "orders for an aircraft of the scenario");
+        check(says(demo::run_scenario("hurjet syria goto 40"), "[ERR] GoTo needs a value for longitude"), "what is wrong with a command");
+
+        const char* script = "spawn f16 \"Sirin_F-16_Blok30_0042_Akinci\" akinci\n"
+                             "spawn f16 \"Sirin_F-16_Blok30_0043_Akinci\" akinci along=-60\n"
+                             "lead = sirin 42\n"
+                             "lead takeoff; goto 40.2 32.7 3000; land akinci\n"
+                             "lead formup sirin 43 trail";
+        check(demo::run_scenario(script).starts_with("OK #"), "a scenario as text");
+        flecs::entity lead = g["Sirin_F-16_Blok30_0042_Akinci"];
+        flecs::entity wing = g["Sirin_F-16_Blok30_0043_Akinci"];
+        check(lead && wing && lead.has<resim::core::HotRequest>() && fm::ecs::agent(lead)->fixed_wing()->params().name == std::string("single_engine_fighter"), "spawn makes the game's platforms");
+        g.run(150.0);
+        check(!pose(lead).on_ground && !pose(wing).on_ground, "both in the air");
+        check(says(demo::run_scenario("spawn zeppelin Z akinci"), "[ERR] spawn: no platform called 'zeppelin', there are Hurjet, "), "a platform the game does not have");
+
+        flecs::world& w = g.world;
+        check(says(fm::ecs::command(w, "run tour"), "OK Anka-3: takeoff at Akinci") && scenario_running("anka3_tour"), "run: a part of the name");
+        check(says(fm::ecs::command(w, "run re"), "[ERR] which one: rejoin, recovery, relief"), "run: several fit");
+        check(says(fm::ecs::command(w, "scenarios tour"), "OK 1 scenarios\nanka3_tour (running): "), "scenarios lists them");
+        check(says(fm::ecs::command(w, "help"), "OK <aircraft> <order>") && fm::ecs::command(w, "help").find("run <scenario>") != std::string::npos, "help has them too");
+        check(says(fm::ecs::command(w, "stop"), "OK stopped: anka3_tour") && !scenario_running("anka3_tour"), "stop ends the logic");
+
+        const fm::ecs::Control ui = fm::ecs::control(w);
+        auto answer = ui.command("run circuit");
+        g.run(0.1);
+        const fm::ecs::CommandResult result = answer.get();
+        check(result.ok && scenario_running("circuit") && pose(g["Hurkus"]).phase == fm::FlightPhase::Taxi, "run from a user interface");
+        std::string inside;
+        w.system("Script").run([&](flecs::iter&) { inside = demo::run_scenario("rejoin"); });
+        g.run(0.02);
+        check(says(inside, "[ERR] a scenario does not start inside a system") && !scenario_running("rejoin"), "refused inside a system");
+    }
+
     // Running a scenario again while its last run is half done starts it clean.
     void restart()
     {
@@ -402,6 +453,7 @@ namespace
         { "relief", relief },
         { "platforms", platforms },
         { "orders", orders },
+        { "commands", commands },
         { "--restart", restart },
         { "--all", all },
     };

@@ -179,10 +179,13 @@ namespace fm::ecs
     };
 
     // World singleton, set by bind_geo_transform(): reads the game's transform of any entity,
-    // also of those without flight AI. Empty when the entity has none.
+    // also of those without flight AI (empty when the entity has none), and writes it.
     struct TransformBinding
     {
         std::function<std::optional<GeoPose>(flecs::entity)> read;
+        // Gives an entity the transform when it has none yet, and writes to it.
+        std::function<void(flecs::entity, const GeoPose&)> write;
+        flecs::entity_t component = 0; // the transform
     };
 
     // Flight (formation) takeoff and landing in sequence, see takeoff_flight() / land_flight().
@@ -455,9 +458,21 @@ namespace fm::ecs
             });
         world.set_scope(previous_scope);
         world.set<TransformBinding>({ [pose_of](flecs::entity e) {
-            const T* t = e.try_get<T>();
-            return t ? std::optional<GeoPose>(pose_of(*t)) : std::nullopt;
-        } });
+                                         const T* t = e.try_get<T>();
+                                         return t ? std::optional<GeoPose>(pose_of(*t)) : std::nullopt;
+                                     },
+                                      [](flecs::entity e, const GeoPose& pose) {
+                                          const T* had = e.try_get<T>();
+                                          T t = had ? *had : T {};
+                                          t.latitude_deg = pose.latitude;
+                                          t.longitude_deg = pose.longitude;
+                                          t.alt_m = pose.altitude;
+                                          t.roll_deg = pose.roll;
+                                          t.pitch_deg = pose.pitch;
+                                          t.yaw_deg = pose.yaw;
+                                          e.set<T>(t);
+                                      },
+                                      world.component<T>().id() });
     }
 
     // Same for a component given by its entity, e.g. world.lookup("game::Transform"), when the

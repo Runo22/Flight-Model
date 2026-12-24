@@ -7,7 +7,6 @@
 #include <limits>
 #include <utility>
 
-#include "fm/ecs/autopilot.hpp"
 #include "fm/names.hpp"
 #include "fm/presets.hpp"
 
@@ -448,86 +447,6 @@ namespace fm::ecs
             text += quoted(value);
         }
         return text;
-    }
-
-    std::string display_name(flecs::entity e)
-    {
-        if (e && e.is_alive())
-        {
-            const flecs::string_view name = e.name();
-            if (name.length())
-            {
-                return name.c_str();
-            }
-        }
-        return "#" + std::to_string(static_cast<std::uint32_t>(e.id())); // without its generation
-    }
-
-    flecs::entity find_entity(const flecs::world& world, std::string_view name, std::string* error)
-    {
-        const auto fail = [&](std::string why) {
-            if (error)
-            {
-                *error = std::move(why);
-            }
-            return flecs::entity();
-        };
-        const std::string text = trimmed(std::string(name));
-        if (text.starts_with('#'))
-        {
-            std::uint32_t id = 0;
-            const auto [stop, problem] = std::from_chars(text.data() + 1, text.data() + text.size(), id);
-            const flecs::entity e = problem == std::errc {} && stop == text.data() + text.size() && id ? world.get_alive(id) : flecs::entity();
-            return e ? e : fail("no entity " + text);
-        }
-        if (text.empty())
-        {
-            return fail("no name given");
-        }
-        if (module_entity(world))
-        {
-            const std::string wanted = normalized_name(text);
-            std::vector<flecs::entity> matches;
-            std::vector<flecs::entity> exact;
-            const auto look_at = [&](flecs::entity e) {
-                if (e.has(flecs::Prefab))
-                {
-                    return;
-                }
-                const flecs::string_view own = e.name();
-                if (own.length() && !wanted.empty() && normalized_name(own.c_str()) == wanted)
-                {
-                    matches.push_back(e);
-                    if (text == own.c_str())
-                    {
-                        exact.push_back(e);
-                    }
-                }
-            };
-            world.each([&](flecs::entity e, const FlightController&) { look_at(e); });
-            world.each([&](flecs::entity e, const Autopilot&) {
-                if (!e.has<FlightController>())
-                {
-                    look_at(e);
-                }
-            });
-            const std::vector<flecs::entity>& found = exact.empty() ? matches : exact;
-            if (found.size() == 1)
-            {
-                return found.front();
-            }
-            if (!found.empty())
-            {
-                std::vector<std::string> ids;
-                for (const flecs::entity& e : found)
-                {
-                    ids.push_back("#" + std::to_string(static_cast<std::uint32_t>(e.id())));
-                }
-                return fail("several aircraft are called '" + text + "': " + list(ids));
-            }
-        }
-        const flecs::entity e = world.lookup(text.c_str());
-        return e ? e : fail("no entity called '" + text + "'");
     }
 
     const std::vector<VehicleType>& vehicle_types()

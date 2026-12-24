@@ -1,12 +1,20 @@
 #include "helpers.hpp"
+#include "scenarios.hpp"
 ///////////////////////////////////////////////////////////////////////////////
 // Standart Headers
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
+///////////////////////////////////////////////////////////////////////////////
+// External Headers
+#include "fm/ecs/commands.hpp"
+#include "fm/names.hpp"
 ///////////////////////////////////////////////////////////////////////////////
 // Resim Headers
 #include <resim/core/components.hpp>
@@ -171,6 +179,29 @@ namespace
         return nullptr;
     }
 
+    // An ordered orbit over a point (fm::ecs::Loiter), as a route of that point.
+    std::optional<fm::Route> ordered_orbit(flecs::entity e, const fm::FlightAgent& a)
+    {
+        if (a.mode() != fm::FlightMode::Loiter)
+        {
+            return std::nullopt;
+        }
+        const std::vector<fm::ecs::Order> orders = fm::ecs::orders(e);
+        const auto* loiter = orders.empty() ? nullptr : std::get_if<fm::ecs::Loiter>(&orders.front());
+        if (!loiter || !std::isfinite(loiter->point.latitude) || !std::isfinite(loiter->point.longitude))
+        {
+            return std::nullopt;
+        }
+        fm::GeoPoint center = loiter->point;
+        if (!std::isfinite(center.altitude))
+        {
+            center.altitude = bound.projection.to_geo(a.state().position).altitude;
+        }
+        fm::Route route;
+        route.waypoints = { fm::Waypoint { .position = bound.projection.to_local(center) } };
+        return route;
+    }
+
     // Changes when the agent starts another route.
     std::size_t signature(const fm::Route& route)
     {
@@ -316,6 +347,48 @@ namespace
         }
     }
 
+    // The platforms by the names that the text commands use for them ("spawn f16 ...").
+    constexpr std::pair<const char*, resim::core::PlatformType> kPlatforms[] = {
+        { "Hurjet", resim::core::PlatformType::Hurjet },
+        { "Kaan", resim::core::PlatformType::Kaan },
+        { "F-15", resim::core::PlatformType::F15 },
+        { "F-16", resim::core::PlatformType::F16 },
+        { "F-18", resim::core::PlatformType::F18 },
+        { "F-22", resim::core::PlatformType::F22 },
+        { "Hurkus", resim::core::PlatformType::Hurkus },
+        { "Anka", resim::core::PlatformType::Anka },
+        { "Anka-3", resim::core::PlatformType::Anka3 },
+        { "TB2", resim::core::PlatformType::TB2 },
+        { "TB3", resim::core::PlatformType::TB3 },
+        { "Aksungur", resim::core::PlatformType::Aksungur },
+        { "Akinci", resim::core::PlatformType::Akinci },
+        { "Kizilelma", resim::core::PlatformType::KizilElma },
+        { "T129", resim::core::PlatformType::T129 },
+        { "A400M", resim::core::PlatformType::A400M },
+        { "C-130", resim::core::PlatformType::C130 },
+        { "KC-135R", resim::core::PlatformType::KC135R },
+        { "HSOJ", resim::core::PlatformType::Hsoj },
+        { "E-7T", resim::core::PlatformType::E7T },
+        { "TCG Anadolu", resim::core::PlatformType::TCGAnadolu },
+        { "Mugem", resim::core::PlatformType::Mugem },
+    };
+
+    flecs::entity spawn_platform(flecs::world& /*world*/, const fm::ecs::SpawnRequest& request, std::string& error)
+    {
+        std::string names;
+        for (const auto& [name, type] : kPlatforms)
+        {
+            if (fm::normalized_name(name) == fm::normalized_name(request.type))
+            {
+                const resim::core::Transform t { request.at.latitude, request.at.longitude, request.at.altitude, 0.0, 0.0, request.heading };
+                return spawn(request.name.c_str(), type, t, request.speed, request.on_ground);
+            }
+            names += (names.empty() ? "" : ", ") + std::string(name);
+        }
+        error = "no platform called '" + request.type + "', there are " + names;
+        return {};
+    }
+
     namespace game
     {
         double query_hot(double /*lat*/, double /*lon*/)
@@ -354,6 +427,9 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
         fm::ecs::add_runway(world, name, bound.projection.to_geo(runway(f).start), f.runway_heading, f.runway_length);
     }
 
+    fm::ecs::set_spawner(world, spawn_platform);
+    demo::add_scenario_commands(world);
+
     // In the module scope: fm::ecs::unload() deletes them with the module.
     const flecs::entity previous_scope = world.set_scope(module);
     world.component<RouteShown>();
@@ -384,6 +460,10 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
                     // Shown from the start of the takeoff; the same route once flown, so only
                     // the index follows then.
                     show_route(e, *next, 0, shown);
+                }
+                else if (const std::optional<fm::Route> orbit = ordered_orbit(e, *fc.agent))
+                {
+                    show_route(e, *orbit, 0, shown);
                 }
             });
         // Also while the game flies the aircraft: the autopilot asks whether it is parked.

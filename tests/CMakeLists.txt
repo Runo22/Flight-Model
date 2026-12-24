@@ -22,8 +22,8 @@ add_test(NAME fm_tests COMMAND fm_tests)
 
 if(TARGET fm::flecs)
   find_package(Threads REQUIRED)
-  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_control.cpp test_flecs.cpp
-    test_orders.cpp test_runways.cpp)
+  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_commands.cpp test_control.cpp
+    test_flecs.cpp test_orders.cpp test_runways.cpp)
   target_link_libraries(fm_flecs_tests PRIVATE fm::flecs Threads::Threads)
   target_compile_options(fm_flecs_tests PRIVATE ${FM_WARNINGS})
   add_test(NAME fm_flecs_tests COMMAND fm_flecs_tests)
@@ -45,7 +45,9 @@ if(TARGET fm::flecs)
     add_executable(fm_resim_scenarios ${fm_resim_sources} ${fm_core_sources}
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/autopilot.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/catalogue.cpp
+      ${PROJECT_SOURCE_DIR}/adapters/flecs/src/commands.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/control.cpp
+      ${PROJECT_SOURCE_DIR}/adapters/flecs/src/entities.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/flight_module.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/orders.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/runways.cpp
@@ -68,7 +70,7 @@ if(TARGET fm::flecs)
   target_compile_features(fm_resim_scenarios PRIVATE cxx_std_20)  # std::format in the stub log
   target_compile_options(fm_resim_scenarios PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${FM_WARNINGS}>)
   foreach(test anka3_tour formation_goto syria_orbit rejoin circuit waypoints flypast traffic
-               lowlevel recovery relief platforms orders)
+               lowlevel recovery relief platforms orders commands)
     add_test(NAME fm_resim_${test} COMMAND fm_resim_scenarios ${test})
   endforeach()
   add_test(NAME fm_resim_restart COMMAND fm_resim_scenarios --restart)

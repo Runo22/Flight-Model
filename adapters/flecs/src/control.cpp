@@ -7,6 +7,7 @@
 #include <utility>
 #include <variant>
 
+#include "fm/ecs/commands.hpp"
 #include "fm/presets.hpp"
 
 namespace fm::ecs
@@ -107,76 +108,9 @@ namespace fm::ecs
             }
         }
 
-        std::shared_ptr<const ControlStatus> take_status(const flecs::world& world)
-        {
-            auto status = std::make_shared<ControlStatus>();
-            status->time = world.get_info()->world_time_total;
-            status->paused = is_paused(world);
-            const GeoProjection* projection = geo(world);
-            const WorldFrame& world_frame = frame(world);
-            const TransformBinding* binding = world.try_get<TransformBinding>();
-
-            std::unordered_map<flecs::entity_t, std::size_t> places;
-            const auto add = [&](flecs::entity e) -> AircraftStatus& {
-                places.emplace(e.id(), status->aircraft.size());
-                AircraftStatus& a = status->aircraft.emplace_back();
-                a.id = e.id();
-                a.name = display_name(e);
-                a.paused = e.has<Paused>();
-                if (const Autopilot* ap = e.try_get<Autopilot>())
-                {
-                    a.autopilot = AutopilotState::Standby;
-                    a.kind = static_cast<VehicleKind>(ap->params.index());
-                    a.type = std::visit([](const auto& params) { return params.name; }, ap->params);
-                    a.on_ground = ap->parked;
-                    a.fuel = ap->fuel;
-                    if (ap->has_velocity)
-                    {
-                        a.ground_speed = ap->velocity.xy().length();
-                        a.vertical_speed = ap->velocity.z;
-                    }
-                }
-                const FlightController* fc = e.try_get<FlightController>();
-                if (fc && fc->agent)
-                {
-                    a.autopilot = a.autopilot == AutopilotState::Off ? AutopilotState::Off : AutopilotState::Engaged;
-                    describe_flight(projection, *fc->agent, a);
-                }
-                else
-                {
-                    describe_transform(e, world_frame, binding, a);
-                }
-                return a;
-            };
-
-            world.each([&](flecs::entity e, const FlightController&) {
-                if (!e.has(flecs::Prefab))
-                {
-                    add(e);
-                }
-            });
-            world.each([&](flecs::entity e, const Autopilot&) {
-                if (!e.has<FlightController>() && !e.has(flecs::Prefab))
-                {
-                    add(e);
-                }
-            });
-            detail::each_with_orders(world, [&](flecs::entity e, const std::deque<Order>& orders) {
-                const auto found = places.find(e.id());
-                AircraftStatus& a = found != places.end() ? status->aircraft[found->second] : add(e);
-                a.orders.reserve(orders.size());
-                for (const Order& order : orders)
-                {
-                    a.orders.push_back(to_string(order));
-                }
-            });
-            std::sort(status->aircraft.begin(), status->aircraft.end(), [](const AircraftStatus& a, const AircraftStatus& b) { return a.id < b.id; });
-            return status;
-        }
-
         void publish(const flecs::world& world, Control::Data& data)
         {
-            std::shared_ptr<const ControlStatus> status = take_status(world);
+            std::shared_ptr<const ControlStatus> status = detail::take_status(world);
             const std::lock_guard lock(data.mutex);
             data.status.swap(status); // the old one is freed after the lock
         }
@@ -247,6 +181,25 @@ namespace fm::ecs
         }
         const bool waits = !e.has<FlightController>() && !e.has<Autopilot>();
         return { true, waits ? "OK, but it has neither a flight AI nor the autopilot: the orders wait for one" : "OK" };
+    }
+
+    CommandResult order_formation(flecs::entity leader, const std::vector<flecs::entity>& wingmen, FormationShape shape, double spacing)
+    {
+        if (wingmen.empty())
+        {
+            return failed("no wingmen given");
+        }
+        std::string errors;
+        int number = 1;
+        for (const flecs::entity& e : wingmen)
+        {
+            const std::string error = give_orders(e, { Formation { leader, shape, number++, spacing } });
+            if (!error.empty())
+            {
+                errors += (errors.empty() ? "" : "; ") + display_name(e) + ": " + error;
+            }
+        }
+        return errors.empty() ? CommandResult { true, "OK" } : failed(std::move(errors));
     }
 
     Control::Control(std::shared_ptr<Data> data)
@@ -327,22 +280,21 @@ namespace fm::ecs
     std::future<CommandResult> Control::form_up(flecs::entity_t leader, std::vector<flecs::entity_t> wingmen, FormationShape shape, double spacing) const
     {
         return run([=, wingmen = std::move(wingmen)](flecs::world& world) {
-            std::string errors;
-            int number = 1;
+            std::vector<flecs::entity> entities;
             for (const flecs::entity_t id : wingmen)
             {
-                const flecs::entity e(world, id);
-                const std::string error = give_orders(e, { Formation { flecs::entity(world, leader), shape, number++, spacing } });
-                if (!error.empty())
-                {
-                    errors += (errors.empty() ? "" : "; ") + display_name(e) + ": " + error;
-                }
+                entities.emplace_back(world, id);
             }
-            if (wingmen.empty())
-            {
-                errors = "no wingmen given";
-            }
-            return errors.empty() ? CommandResult { true, "OK" } : failed(std::move(errors));
+            return order_formation(flecs::entity(world, leader), entities, shape, spacing);
+        });
+    }
+
+    std::future<CommandResult> Control::command(std::string text) const
+    {
+        return run([text = std::move(text)](flecs::world& world) {
+            std::string answer = ecs::command(world, text);
+            const bool ok = answer.starts_with("OK");
+            return CommandResult { ok, std::move(answer) };
         });
     }
 
@@ -414,6 +366,74 @@ namespace fm::ecs
 
     namespace detail
     {
+        std::shared_ptr<const ControlStatus> take_status(const flecs::world& world)
+        {
+            auto status = std::make_shared<ControlStatus>();
+            status->time = world.get_info()->world_time_total;
+            status->paused = is_paused(world);
+            const GeoProjection* projection = geo(world);
+            const WorldFrame& world_frame = frame(world);
+            const TransformBinding* binding = world.try_get<TransformBinding>();
+
+            std::unordered_map<flecs::entity_t, std::size_t> places;
+            const auto add = [&](flecs::entity e) -> AircraftStatus& {
+                places.emplace(e.id(), status->aircraft.size());
+                AircraftStatus& a = status->aircraft.emplace_back();
+                a.id = e.id();
+                a.name = display_name(e);
+                a.callsign = callsign(e);
+                a.paused = e.has<Paused>();
+                if (const Autopilot* ap = e.try_get<Autopilot>())
+                {
+                    a.autopilot = AutopilotState::Standby;
+                    a.kind = static_cast<VehicleKind>(ap->params.index());
+                    a.type = std::visit([](const auto& params) { return params.name; }, ap->params);
+                    a.on_ground = ap->parked;
+                    a.fuel = ap->fuel;
+                    if (ap->has_velocity)
+                    {
+                        a.ground_speed = ap->velocity.xy().length();
+                        a.vertical_speed = ap->velocity.z;
+                    }
+                }
+                const FlightController* fc = e.try_get<FlightController>();
+                if (fc && fc->agent)
+                {
+                    a.autopilot = a.autopilot == AutopilotState::Off ? AutopilotState::Off : AutopilotState::Engaged;
+                    describe_flight(projection, *fc->agent, a);
+                }
+                else
+                {
+                    describe_transform(e, world_frame, binding, a);
+                }
+                return a;
+            };
+
+            world.each([&](flecs::entity e, const FlightController&) {
+                if (!e.has(flecs::Prefab))
+                {
+                    add(e);
+                }
+            });
+            world.each([&](flecs::entity e, const Autopilot&) {
+                if (!e.has<FlightController>() && !e.has(flecs::Prefab))
+                {
+                    add(e);
+                }
+            });
+            detail::each_with_orders(world, [&](flecs::entity e, const std::deque<Order>& orders) {
+                const auto found = places.find(e.id());
+                AircraftStatus& a = found != places.end() ? status->aircraft[found->second] : add(e);
+                a.orders.reserve(orders.size());
+                for (const Order& order : orders)
+                {
+                    a.orders.push_back(to_string(order));
+                }
+            });
+            std::sort(status->aircraft.begin(), status->aircraft.end(), [](const AircraftStatus& a, const AircraftStatus& b) { return a.id < b.id; });
+            return status;
+        }
+
         void register_control(flecs::world& world)
         {
             world.component<ControlHub>();
