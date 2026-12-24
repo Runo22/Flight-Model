@@ -59,7 +59,7 @@ else()
   endif()
 endif()
 
-add_library(flight_model_flecs src/flight_module.cpp)
+add_library(flight_model_flecs src/flight_module.cpp src/orders.cpp)
 add_library(fm::flecs ALIAS flight_model_flecs)
 target_include_directories(flight_model_flecs PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

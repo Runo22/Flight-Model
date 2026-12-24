@@ -260,6 +260,23 @@ component, a height-of-terrain
 system, bridge systems, a runway takeoff, a jet formation (one wingman is teleported by the
 game and rejoins) and a drone following a truck.
 
+### Orders
+
+`fm/ecs/orders.hpp`: tell an entity what to do; the module adds what is missing (taxiing back to
+the runway start, the takeoff before a flight, cruise altitude, a late descent, the approach).
+
+```cpp
+#include "fm/ecs/orders.hpp"
+using namespace fm::ecs;
+add_runway(world, "Akinci", {40.0672, 32.5559, 857.0}, 34.0, 3000.0); // threshold, true heading, length
+
+order(jet, Takeoff{}, GoTo{{40.30, 32.70, 5000.0}}, Land{"Akinci"}); // instead of what it had
+then(jet, Takeoff{});                                                // appended
+```
+
+Orders can be given from any system and before the entity has its flight AI. Out of orders, an
+aircraft in the air waits where it is. The header lists the rules.
+
 ### Flecs upgrades
 
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and

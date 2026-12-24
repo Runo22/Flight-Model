@@ -348,6 +348,11 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
     bound.world = world.c_ptr();
     bound.projection = *fm::ecs::geo(world);
     bound.setup = setup;
+    const std::pair<const char*, const ankara::Airfield&> airfields[] = { { "Akinci", ankara::kAkinci }, { "Esenboga", ankara::kEsenboga }, { "Guvercinlik", ankara::kGuvercinlik } };
+    for (const auto& [name, f] : airfields)
+    {
+        fm::ecs::add_runway(world, name, bound.projection.to_geo(runway(f).start), f.runway_heading, f.runway_length);
+    }
 
     // In the module scope: fm::ecs::unload() deletes them with the module.
     const flecs::entity previous_scope = world.set_scope(module);
@@ -484,6 +489,7 @@ flecs::entity spawn(const char* name, resim::core::PlatformType platform_type, r
     // from the last run, or they would keep commanding the new agent.
     e.remove<fm::ecs::FollowLeader>();
     e.remove<fm::ecs::FlightSequence>();
+    fm::ecs::cancel_orders(e);
     e.remove<resim::core::WaypointList>();
     e.remove<RouteShown>();
     e.is_a(resim::core::get_core_prefab(platform_type));

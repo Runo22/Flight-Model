@@ -166,6 +166,7 @@ namespace fm
         double break_spacing(const Runway& runway, double interval, double initial_speed) const;
         double turn_radius(double speed) const;
         double rotate_speed(double density) const;
+        double approach_speed(double density) const; // m/s TAS, on final
 
     private:
         struct Command
@@ -248,7 +249,6 @@ namespace fm
         double default_descent_angle() const; // rad
         double cruise_speed_at(const AtmosphereSample& atm) const; // TAS of the cruise schedule
         double loiter_calibrated_speed() const;
-        double approach_speed(double density) const;
         // Slowest touchdown speed within touchdown_aoa (landing flaps); 0 without that limit.
         double touchdown_speed_min(double density) const;
         double min_drag_speed(double density) const; // best climb angle, roughly

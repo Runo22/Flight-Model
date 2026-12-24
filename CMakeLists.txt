@@ -28,11 +28,13 @@ add_library(flight_model
   src/derived_outputs.cpp
   src/fixed_wing.cpp
   src/flight_agent.cpp
+  src/flight_plan.cpp
   src/formation.cpp
   src/frames.cpp
   src/geo.cpp
   src/guidance.cpp
   src/math.cpp
+  src/names.cpp
   src/presets.cpp
   src/rotorcraft.cpp
   src/route_tracker.cpp

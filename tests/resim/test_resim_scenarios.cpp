@@ -315,6 +315,28 @@ namespace
         }
     }
 
+    // Orders (fm/ecs/orders.hpp) between the airfields that bind_world() registers.
+    void orders()
+    {
+        using resim::core::PlatformType;
+        Game g;
+        const ankara::Airfield& home = ankara::kAkinci;
+        const fm::GeoPoint start = geo(runway(home).start);
+        const resim::core::Transform parked { start.latitude, start.longitude, 0.0, 0, 0, home.runway_heading };
+        flecs::entity a400 = spawn("A400M Orders", PlatformType::A400M, parked, 0.0, true);
+        fm::ecs::order(a400, fm::ecs::GoTo { { ankara::kMogan.lat, ankara::kMogan.lon, 3500.0 } }, fm::ecs::Land { "Esenboga" });
+        g.run(5.0);
+        const auto* list = a400.try_get<resim::core::WaypointList>();
+        check(list && list->waypoints.size() == 1 && std::abs(list->waypoints[0].latitude_deg - ankara::kMogan.lat) < 1e-6, "the first destination is shown from the start of the takeoff");
+        g.run(3000.0, [&] { return fm::ecs::orders(a400).empty(); });
+        check(landed_on(a400, runway(ankara::kEsenboga), ankara::kEsenboga), "took off, flew to Mogan lake and landed at Esenboga");
+
+        fm::ecs::order(a400, fm::ecs::GoTo { { ankara::kMogan.lat, ankara::kMogan.lon, 3500.0 } });
+        a400 = spawn("A400M Orders", PlatformType::A400M, parked, 0.0, true);
+        g.run(5.0);
+        check(fm::ecs::orders(a400).empty() && pose(a400).phase == fm::FlightPhase::Parked, "spawned again: no orders left");
+    }
+
     // Running a scenario again while its last run is half done starts it clean.
     void restart()
     {
@@ -379,6 +401,7 @@ namespace
         { "recovery", recovery },
         { "relief", relief },
         { "platforms", platforms },
+        { "orders", orders },
         { "--restart", restart },
         { "--all", all },
     };

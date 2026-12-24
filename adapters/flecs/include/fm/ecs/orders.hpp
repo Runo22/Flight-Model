@@ -1,0 +1,128 @@
+// Orders: what an aircraft should do, one thing after the other. The module works out the rest
+// (taxiing, taking off before a flight, cruise altitude, descent, approach).
+//
+//   fm::ecs::connect<game::Transform>(world, 39.93, 32.80);
+//   fm::ecs::add_runway(world, "Akinci", {40.0672, 32.5559, 857.0}, 34.0, 3000.0);
+//   fm::ecs::add_runway(world, "Esenboga", {40.1141, 32.9828, 953.0}, 34.0, 3750.0);
+//
+//   using namespace fm::ecs;
+//   order(jet, Takeoff{}, GoTo{{40.30, 32.70, 5000.0}}, Land{"Esenboga"});
+//   then(jet, Takeoff{"Esenboga"});     // appended
+//   order(jet, GoTo{{39.80, 32.50, 4000.0}}); // instead of everything before
+//
+// Rules:
+//  - Only what is needed is flown: a flight ordered on the ground takes off first, Takeoff in
+//    the air and Land on the airfield the aircraft stands on are done at once.
+//  - Out of orders, an aircraft in the air waits where it is (fixed-wing: orbit, helicopter:
+//    hover, ship: keeps station).
+//  - Orders work at any time after load(), also inside systems (deferred mode) and before the
+//    entity has its flight AI: they wait for attach*(). They are carried out from the next frame
+//    on, in order, while the entity is not paused.
+//  - An order that cannot be carried out (unknown runway, crashed aircraft) drops the orders
+//    after it and prints why.
+//  - Orders and direct commands (agent(e)->go_to() ...) for the same entity do not mix: call
+//    cancel_orders() before commanding the agent yourself.
+// Positions are geodetic (degrees, meters above sea level), so the world needs an origin.
+#pragma once
+
+#include <concepts>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "fm/ecs/flight_module.hpp"
+
+namespace fm::ecs
+{
+
+    // --- Runways ---------------------------------------------------------------------------
+
+    struct NamedRunway
+    {
+        std::string name;
+        GeoPoint threshold {}; // start of the runway; altitude = its elevation
+        double heading = 0.0;  // deg, true: the direction of takeoffs and landings
+        double length = 0.0;   // m, 0 = unknown
+    };
+
+    // Registers a runway under a name (upper / lower case, spaces, dashes and Turkish letters do
+    // not matter); an earlier one of that name is replaced. The other direction of the same
+    // runway is a runway of its own. Returns false (and prints why) for an unusable one.
+    bool add_runway(const flecs::world& world, std::string_view name, const GeoPoint& threshold, double true_heading_deg, double length = 0.0);
+    std::optional<NamedRunway> find_runway(const flecs::world& world, std::string_view name);
+
+    // --- Orders ----------------------------------------------------------------------------
+
+    // Off the ground and up to the climb-out height. `runway` empty: the one of the airfield the
+    // aircraft stands on; away from any registered runway along its heading. The aircraft taxies
+    // to the runway straight across the field when needed. Helicopters go straight up.
+    struct Takeoff
+    {
+        std::string runway;
+    };
+
+    // Fly to a point. The climb starts at once, the descent as late as possible.
+    struct GoTo
+    {
+        GeoPoint point {};       // altitude NaN = the current one, after a takeoff one that suits the distance
+        double speed = kUnknown; // in `speed_ref`; NaN = the vehicle's cruise speed
+        SpeedRef speed_ref = SpeedRef::True;
+        // AboveTerrain: point.altitude is a height above the ground, kept all the way.
+        AltitudeRef altitude_ref = AltitudeRef::Absolute;
+    };
+
+    // Land and stop on a runway: from afar at cruise altitude with a late descent. `runway`
+    // empty: the nearest one (helicopters: right here). Helicopters land on its start.
+    struct Land
+    {
+        std::string runway;
+    };
+
+    using Order = std::variant<Takeoff, GoTo, Land>;
+
+    // Gives `e` these orders instead of all it had. Returns false (and changes nothing) when the
+    // module is not loaded, `e` is not alive or an order has unusable values.
+    bool order(flecs::entity e, std::vector<Order> orders);
+    // Appends to the orders `e` has.
+    bool then(flecs::entity e, std::vector<Order> orders);
+
+    template <typename... O>
+        requires(sizeof...(O) > 0 && (std::convertible_to<O, Order> && ...))
+    bool order(flecs::entity e, O&&... orders)
+    {
+        return order(e, std::vector<Order> { Order(std::forward<O>(orders))... });
+    }
+    template <typename... O>
+        requires(sizeof...(O) > 0 && (std::convertible_to<O, Order> && ...))
+    bool then(flecs::entity e, O&&... orders)
+    {
+        return then(e, std::vector<Order> { Order(std::forward<O>(orders))... });
+    }
+
+    // Drops the orders of `e`; it goes on with what it is doing.
+    void cancel_orders(flecs::entity e);
+    // The orders left, the first one being carried out. Empty = out of orders.
+    std::vector<Order> orders(flecs::entity e);
+
+    // --- Module internals --------------------------------------------------------------------
+
+    // World singleton: the runways and every entity's orders. Behind a pointer with its own lock,
+    // so that orders can be given from any system, without waiting for deferred operations.
+    struct OrderBook
+    {
+        struct Data;
+        std::shared_ptr<Data> data;
+    };
+
+    namespace detail
+    {
+        // Called by the module: the component, the singleton and OrderSystem (OnUpdate, single
+        // threaded, before the other flight systems).
+        void register_orders(flecs::world& world);
+    } // namespace detail
+
+} // namespace fm::ecs

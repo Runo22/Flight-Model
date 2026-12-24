@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -155,6 +156,8 @@ namespace fm::ecs
             GeoPose geo {};
             bool geo_valid = false;
         } written;
+        // Different for every attached agent: attach*() on an entity that has one replaces it.
+        std::uint32_t generation = 0;
     };
 
     // Formation / follow relation, managed by follow() and stop_following().
@@ -238,6 +241,7 @@ namespace fm::ecs
     // --- Module ----------------------------------------------------------------------------
 
     // Systems (phase OnUpdate, in this order):
+    //   OrderSystem: carries out the orders of fm/ecs/orders.hpp (single threaded).
     //   FlightSequenceSystem: flight takeoffs and landings in sequence (single threaded).
     //   FollowSystem: feeds followers with their leader's state (single threaded).
     //   TrafficSystem: nearby agents as traffic for collision avoidance (single threaded).

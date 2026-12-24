@@ -1,11 +1,10 @@
 #include "fm/presets.hpp"
 
-#include <array>
 #include <initializer_list>
 #include <string>
-#include <utility>
 
 #include "fm/math.hpp"
+#include "fm/names.hpp"
 
 namespace fm::presets
 {
@@ -1258,7 +1257,7 @@ namespace fm::presets
         {
             std::string_view name;
             VehicleParams (*make)();
-            std::initializer_list<std::string_view> aircraft; // as written by normalized()
+            std::initializer_list<std::string_view> aircraft; // as written by normalized_name()
         };
 
         template <auto Preset>
@@ -1297,63 +1296,18 @@ namespace fm::presets
             };
             return entries;
         }
-
-        // Lower case letters and digits only; Turkish letters (UTF-8) as their plain ones.
-        std::string normalized(std::string_view text)
-        {
-            static constexpr std::array<std::pair<std::string_view, char>, 12> kTurkish = { {
-                { "\xC4\xB1", 'i' }, // dotless i
-                { "\xC4\xB0", 'i' }, // I with a dot
-                { "\xC4\x9F", 'g' },
-                { "\xC4\x9E", 'g' },
-                { "\xC5\x9F", 's' },
-                { "\xC5\x9E", 's' },
-                { "\xC3\xBC", 'u' },
-                { "\xC3\x9C", 'u' },
-                { "\xC3\xB6", 'o' },
-                { "\xC3\x96", 'o' },
-                { "\xC3\xA7", 'c' },
-                { "\xC3\x87", 'c' },
-            } };
-            std::string out;
-            for (std::size_t i = 0; i < text.size(); ++i)
-            {
-                const char c = text[i];
-                if (c >= 'A' && c <= 'Z')
-                {
-                    out += static_cast<char>(c - 'A' + 'a');
-                }
-                else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-                {
-                    out += c;
-                }
-                else
-                {
-                    for (const auto& [letter, plain] : kTurkish)
-                    {
-                        if (text.substr(i, 2) == letter)
-                        {
-                            out += plain;
-                            ++i;
-                            break;
-                        }
-                    }
-                }
-            }
-            return out;
-        }
     } // namespace
 
     std::optional<VehicleParams> find(std::string_view name)
     {
-        const std::string wanted = normalized(name);
+        const std::string wanted = normalized_name(name);
         if (wanted.empty())
         {
             return std::nullopt;
         }
         for (const Entry& e : catalog())
         {
-            bool match = normalized(e.name) == wanted;
+            bool match = normalized_name(e.name) == wanted;
             for (const std::string_view aircraft : e.aircraft)
             {
                 match = match || aircraft == wanted;

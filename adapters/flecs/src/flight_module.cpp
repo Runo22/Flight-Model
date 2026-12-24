@@ -1,6 +1,7 @@
 #include "fm/ecs/flight_module.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -8,6 +9,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "fm/ecs/orders.hpp"
 
 namespace fm::ecs
 {
@@ -237,8 +240,10 @@ namespace fm::ecs
             {
                 setup(agent);
             }
+            static std::atomic<std::uint32_t> generations { 0 };
             FlightController fc;
             fc.agent.emplace(std::move(agent));
+            fc.generation = ++generations;
             FlightPose pose;
             GeoPose geo_pose;
             publish(frame(e.world()), proj ? &*proj : nullptr, fc, pose, &geo_pose);
@@ -533,6 +538,8 @@ namespace fm::ecs
             world.set<FlightSettings>({});
         }
 
+        detail::register_orders(world);
+
         // Commands other entities (the flight members), so it must stay single threaded.
         world.system<FlightSequence>("FlightSequenceSystem")
             .kind(flecs::OnUpdate)
@@ -822,7 +829,7 @@ namespace fm::ecs
             module.destruct();
         }
         // This binary may stay loaded and call load() again: forget the cached ids.
-        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, FlightSettings, Paused, FlightSequence>();
+        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, FlightSettings, Paused, FlightSequence, OrderBook>();
     }
 
     flecs::entity module_entity(const flecs::world& world)
