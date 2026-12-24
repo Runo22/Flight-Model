@@ -200,7 +200,8 @@ TEST_CASE("commands: orders as text")
         { "hurjet 12 land atlantis", "Land: no runway called 'atlantis'" },
         { "hurjet 12 follow nobody", "Follow: no entity called 'nobody'" },
         { "hurjet 12 follow", "Follow needs a value for leader" },
-        { "hurjet 12 follow hurjet 12", "itself" },
+        { "hurjet 12 follow hurjet 12", "Hurjet_Block2_0012: following itself" },
+        { "wing 1, wing 2 follow wing 1; follow wing 2", "Wing 1, Wing 2: following itself" },
         { "hurjet 12 wait 5; fly 3", "no command called 'fly'" },
         { "hurjet 12 wait 5; wing 1 land", "no command called 'wing'" },
         { "hurjet 12 then", "then what?" },
@@ -385,6 +386,10 @@ TEST_CASE("commands: an aircraft of the game gets the autopilot, by its name")
     const flecs::entity jet = g.world.lookup("Hurjet_Block2_0012_Ankara");
     const flecs::entity crate = g.entity("Ambar 7", kWest.threshold, 0.0);
     CHECK(has(ecs::command(g.world, "ambar autopilot"), "its name tells no aircraft type"));
+    // All or none.
+    const flecs::entity eagle = g.entity("F-15 Kartal", kWest.threshold, 0.0);
+    CHECK(same(ecs::command(g.world, "kartal, ambar autopilot; takeoff"), "[ERR] Ambar 7: its name tells no aircraft type, use autopilot <type>"));
+    CHECK(ecs::autopilot_state(eagle) == ecs::AutopilotState::Off && ecs::orders(eagle).empty());
     CHECK(same(ecs::command(g.world, "ambar takeoff"), "OK Ambar 7: Takeoff (waits for a flight AI, see help autopilot)"));
     CHECK(same(ecs::command(g.world, "ambar autopilot kaan delay=1; takeoff; goto esenboga 4000"), "OK Ambar 7: autopilot on as stealth_fighter; Takeoff; GoTo 40.1141 32.9828 4000"));
     CHECK(same(ecs::command(g.world, "ambar autopilot"), "OK Ambar 7: autopilot on as stealth_fighter") && crate.try_get<ecs::Autopilot>()->delay == 1.0);
