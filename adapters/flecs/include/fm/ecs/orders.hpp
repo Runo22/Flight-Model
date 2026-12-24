@@ -25,14 +25,20 @@
 //  - Orders work at any time after load(), also inside systems (deferred mode) and before the
 //    entity has its flight AI: they wait for attach*(). They are carried out from the next frame
 //    on, in order, while the entity is not paused.
-//  - An order that cannot be carried out (unknown runway, crashed aircraft, following in a circle) drops the orders
-//    after it and prints why.
+//  - An order that cannot be carried out (unknown runway, crashed aircraft, following in a
+//    circle) drops the orders after it, prints why and leaves it in the event log.
 //  - Orders and direct commands (agent(e)->go_to() ...) for the same entity do not mix: call
 //    cancel_orders() before commanding the agent yourself.
 // Positions are geodetic (degrees, meters above sea level), so the world needs an origin.
+//
+// The orders as data for menus and forms: fm/ecs/catalogue.hpp. From another thread:
+// fm/ecs/control.hpp.
 #pragma once
 
 #include <concepts>
+#include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,6 +70,8 @@ namespace fm::ecs
     // runway number: "Izmir", "Adnan Menderes" and "Izmir Adnan Menderes" are all the first runway
     // registered whose name begins or goes on like that, e.g. "Izmir Adnan Menderes 34R".
     std::optional<NamedRunway> find_runway(const flecs::world& world, std::string_view name);
+    // All of them, in the order they were registered.
+    std::vector<NamedRunway> runways(const flecs::world& world);
     // Registers the real runways, in both directions, of the airports of Ankara (Esenboga, Akinci,
     // Etimesgut, Guvercinlik), Istanbul (the airport itself, Sabiha Gokcen, Ataturk), Izmir (Adnan
     // Menderes, Cigli) and Adana (Cukurova, Sakirpasa, Incirlik) as "Ankara Esenboga 03C",
@@ -75,8 +83,9 @@ namespace fm::ecs
     // --- Orders ----------------------------------------------------------------------------
 
     // Off the ground and up to the climb-out height. `runway` empty: the one of the airfield the
-    // aircraft stands on (an airport's name: of its runways); away from any registered runway along its heading. The aircraft taxies
-    // to the runway straight across the field when needed. Helicopters go straight up.
+    // aircraft stands on (an airport's name: of its runways); away from any registered runway along
+    // its heading. The aircraft taxies to the runway straight across the field when needed.
+    // Helicopters go straight up.
     struct Takeoff
     {
         std::string runway;
@@ -168,6 +177,9 @@ namespace fm::ecs
     bool order(flecs::entity e, std::vector<Order> orders);
     // Appends to the orders `e` has.
     bool then(flecs::entity e, std::vector<Order> orders);
+    // As order(), or then() with `append`, but returns what is wrong instead of printing it.
+    // Empty = the orders were given.
+    std::string give_orders(flecs::entity e, std::vector<Order> orders, bool append = false);
 
     template <typename... O>
         requires(sizeof...(O) > 0 && (std::convertible_to<O, Order> && ...))
@@ -192,6 +204,48 @@ namespace fm::ecs
     // The orders left, the first one being carried out. Empty = out of orders.
     std::vector<Order> orders(flecs::entity e);
 
+    // --- Event log -------------------------------------------------------------------------
+
+    enum class OrderEventType
+    {
+        Started,
+        Finished,
+        Failed,    // the orders after it are dropped too
+        Cancelled, // replaced by other orders, cancel_orders(), or the entity was deleted
+    };
+
+    constexpr const char* to_string(OrderEventType t)
+    {
+        switch (t)
+        {
+        case OrderEventType::Started:
+            return "Started";
+        case OrderEventType::Finished:
+            return "Finished";
+        case OrderEventType::Failed:
+            return "Failed";
+        case OrderEventType::Cancelled:
+            return "Cancelled";
+        }
+        return "?";
+    }
+
+    // Every order that starts ends with one of the others. One that is dropped or replaced before
+    // its turn came has no events, and giving the current order again is none either.
+    struct OrderEvent
+    {
+        std::uint64_t number = 0; // 1, 2, 3 ...
+        double time = 0.0;        // s, the world's time
+        flecs::entity_t entity = 0;
+        std::string name; // of the entity, "#id" without one
+        OrderEventType type = OrderEventType::Started;
+        std::string order; // "Land Esenboga", see to_string(const Order&) in fm/ecs/catalogue.hpp
+        std::string text;  // Failed, Cancelled: why
+    };
+
+    // The events with a higher number than `after`, oldest first. The last 1000 are kept.
+    std::vector<OrderEvent> order_events(const flecs::world& world, std::uint64_t after = 0);
+
     // --- Module internals --------------------------------------------------------------------
 
     // World singleton: the runways and every entity's orders. Behind a pointer with its own lock,
@@ -210,6 +264,11 @@ namespace fm::ecs
         // The elevation of the airfield `at` (local frame) is on or above: that of the closest
         // registered runway nearby, empty when there is none.
         std::optional<double> airfield_elevation(const flecs::world& world, const Vec3& at);
+        // As runways() and order_events(), on any thread.
+        std::vector<NamedRunway> runways(const OrderBook& book);
+        std::vector<OrderEvent> order_events(const OrderBook& book, std::uint64_t after);
+        // Calls `visit` with every entity that has orders left. It must not give orders.
+        void each_with_orders(const flecs::world& world, const std::function<void(flecs::entity, const std::deque<Order>&)>& visit);
     } // namespace detail
 
 } // namespace fm::ecs

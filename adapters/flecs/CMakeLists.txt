@@ -59,8 +59,8 @@ else()
   endif()
 endif()
 
-add_library(flight_model_flecs src/autopilot.cpp src/flight_module.cpp src/orders.cpp
-  src/runways.cpp)
+add_library(flight_model_flecs src/autopilot.cpp src/catalogue.cpp src/control.cpp
+  src/flight_module.cpp src/orders.cpp src/runways.cpp)
 add_library(fm::flecs ALIAS flight_model_flecs)
 target_include_directories(flight_model_flecs PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

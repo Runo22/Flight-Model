@@ -44,5 +44,8 @@ namespace fm::presets
     std::optional<VehicleParams> find(std::string_view name);
     // The preset names find() knows, in the order above.
     std::vector<std::string_view> names();
+    // The names of aircraft find() knows for one of these, as normalized_name() writes them:
+    // "tactical_airlifter" -> "a400", "a400m".
+    std::vector<std::string_view> aircraft(std::string_view preset);
 
 } // namespace fm::presets

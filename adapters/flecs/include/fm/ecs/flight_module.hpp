@@ -249,6 +249,7 @@ namespace fm::ecs
     // --- Module ----------------------------------------------------------------------------
 
     // Systems (phase OnUpdate, in this order):
+    //   ControlSystem: commands from other threads, see fm/ecs/control.hpp (single threaded).
     //   AutopilotSystem: takes over and gives back aircraft of the game, see fm/ecs/autopilot.hpp
     //   (single threaded).
     //   OrderSystem: carries out the orders of fm/ecs/orders.hpp (single threaded).
@@ -256,6 +257,7 @@ namespace fm::ecs
     //   FollowSystem: feeds followers with their leader's state (single threaded).
     //   TrafficSystem: nearby agents as traffic for collision avoidance (single threaded).
     //   FlightSystem: steps every agent and writes FlightPose (multi-thread safe).
+    // PostUpdate: StatusSystem, the list of aircraft of fm/ecs/control.hpp (single threaded).
     struct FlightModule
     {
         explicit FlightModule(flecs::world& world);

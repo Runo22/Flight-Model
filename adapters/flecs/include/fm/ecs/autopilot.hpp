@@ -88,6 +88,8 @@ namespace fm::ecs
 
     namespace detail
     {
+        // Why enable_autopilot() would refuse, nullptr = it would not.
+        const char* autopilot_problem(flecs::entity e, double delay);
         // Called by the module: the component and AutopilotSystem (OnUpdate, single threaded).
         void register_autopilot(flecs::world& world);
     } // namespace detail

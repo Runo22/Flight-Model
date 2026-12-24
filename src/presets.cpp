@@ -468,8 +468,8 @@ namespace fm::presets
         p.induced_drag_k = 0.19;
         p.mach_critical = 0.88;
         p.wave_drag = 0.017;
-        p.engine.max_thrust = 262400.0;             // 2x F110-GE-129, 29,500 lbf each
-        p.engine.fuel_consumption = 2.15e-5;        // as the F-16's engine
+        p.engine.max_thrust = 262400.0;      // 2x F110-GE-129, 29,500 lbf each
+        p.engine.fuel_consumption = 2.15e-5; // as the F-16's engine
         p.engine.dry_thrust_fraction = 0.59;
         p.engine.afterburner_consumption = 5.52e-5;
         p.engine.density_exponent = 0.69;
@@ -1328,6 +1328,18 @@ namespace fm::presets
             out.push_back(e.name);
         }
         return out;
+    }
+
+    std::vector<std::string_view> aircraft(std::string_view preset)
+    {
+        for (const Entry& e : catalog())
+        {
+            if (e.name == preset)
+            {
+                return e.aircraft;
+            }
+        }
+        return {};
     }
 
 } // namespace fm::presets

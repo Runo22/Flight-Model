@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 
+#include "fm/ecs/catalogue.hpp"
 #include "fm/flight_plan.hpp"
 #include "fm/names.hpp"
 
@@ -25,6 +26,7 @@ namespace fm::ecs
         constexpr double kOverheadHeight = 1000.0; // m over the leader at least, when no height is given
         constexpr double kWatchTime = 3.0;         // s until the speed of a leader is known
         constexpr double kGroundVehicle = 15.0;    // m above the ground: still something on the ground
+        constexpr std::size_t kEventsKept = 1000;
 
         struct Queue
         {
@@ -38,6 +40,9 @@ namespace fm::ecs
             // Took off and was not sent anywhere yet: only as high as the climb-out, so a flight
             // without an altitude needs one. Outlives the orders.
             bool climbed_out = false;
+            // The first order as in its Started event, and whose it is. Empty = not logged yet.
+            std::string running;
+            std::string name;
 
             // Lasting orders: whether the aircraft is there, and for how long it has been.
             bool there = false;
@@ -77,6 +82,37 @@ namespace fm::ecs
         std::mutex mutex;
         std::vector<Entry> runways;
         std::map<flecs::entity_t, Queue> queues; // ordered: the same run every time
+        std::deque<OrderEvent> events;
+        std::uint64_t last_event = 0;
+
+        // The event log; the mutex is locked.
+        void log(const flecs::world& world, flecs::entity_t e, const Queue& queue, OrderEventType type, std::string text = {})
+        {
+            events.push_back({ ++last_event, world.get_info()->world_time_total, e, queue.name, type, queue.running, std::move(text) });
+            if (events.size() > kEventsKept)
+            {
+                events.pop_front();
+            }
+        }
+        // The first order is being carried out, since this frame or an earlier one.
+        void start(flecs::entity e, Queue& queue)
+        {
+            if (queue.running.empty())
+            {
+                queue.running = to_string(queue.orders.front());
+                queue.name = display_name(e);
+                log(e.world(), e.id(), queue, OrderEventType::Started);
+            }
+        }
+        // It ends, if one had started.
+        void end(const flecs::world& world, flecs::entity_t e, Queue& queue, OrderEventType type, std::string text = {})
+        {
+            if (!queue.running.empty())
+            {
+                log(world, e, queue, type, std::move(text));
+                queue.running.clear();
+            }
+        }
     };
 
     namespace
@@ -155,12 +191,6 @@ namespace fm::ecs
             const Vec2 at = position.xy() - runway.start.xy();
             const double length = r.length > 0.0 ? r.length : kAssumedRunwayLength;
             return (at - dir * std::clamp(dot(at, dir), 0.0, length)).length();
-        }
-
-        std::string name_of(flecs::entity e)
-        {
-            const flecs::string_view name = e.name();
-            return name.length() ? std::string(name.c_str()) : "entity " + std::to_string(e.id());
         }
 
         // Whom a Follow or Formation is about, else 0.
@@ -660,7 +690,7 @@ namespace fm::ecs
                         agent.use_default_speed();
                         if (!follow(e, leader, slot))
                         {
-                            return fail("cannot follow " + name_of(leader));
+                            return fail("cannot follow " + display_name(leader));
                         }
                         queue.escort = Queue::Escort::Slot;
                         queue.slot = slot;
@@ -867,6 +897,7 @@ namespace fm::ecs
             while (!queue.orders.empty())
             {
                 wait_in_escort(queue);
+                book.start(e, queue);
                 Progress progress = agent.state().phase == FlightPhase::TerrainContact && !turn.ship()
                     ? turn.fail("it touched the ground outside of a landing")
                     : std::visit([&](auto& order) { return turn.carry_out(order); }, queue.orders.front());
@@ -877,7 +908,8 @@ namespace fm::ecs
                 queue.restart();
                 if (progress == Progress::Failed)
                 {
-                    std::fprintf(stderr, "fm::ecs: %s: %s, orders dropped\n", name_of(e).c_str(), turn.error.c_str());
+                    std::fprintf(stderr, "fm::ecs: %s: %s, orders dropped\n", queue.name.c_str(), turn.error.c_str());
+                    book.end(e.world(), e.id(), queue, OrderEventType::Failed, turn.error);
                     queue.orders.clear();
                     if (!turn.on_ground() && agent.mode() == FlightMode::Cruise)
                     {
@@ -885,6 +917,7 @@ namespace fm::ecs
                     }
                     return;
                 }
+                book.end(e.world(), e.id(), queue, OrderEventType::Finished);
                 queue.orders.pop_front();
             }
         }
@@ -905,6 +938,7 @@ namespace fm::ecs
                 const flecs::entity e(world, it->first);
                 if (!e.is_alive())
                 {
+                    book->end(world, it->first, it->second, OrderEventType::Cancelled, "the entity was deleted");
                     it = book->queues.erase(it);
                     continue;
                 }
@@ -992,31 +1026,41 @@ namespace fm::ecs
             return !usable_size(o.spacing) || o.number < 0 || !usable_time(o.seconds) ? "Formation with invalid values" : problem_with_leader(o.leader, e);
         }
 
-        bool give(flecs::entity e, std::vector<Order> orders, bool append)
+        std::string give(flecs::entity e, std::vector<Order> orders, bool append)
         {
             if (!e || !e.is_alive())
             {
-                std::fprintf(stderr, "fm::ecs: orders for an entity that does not exist\n");
-                return false;
+                return "the entity does not exist";
             }
-            const std::shared_ptr<OrderBook::Data> book = book_of(e.world());
+            const flecs::world world = e.world().get_world(); // not the stage of a system
+            const std::shared_ptr<OrderBook::Data> book = book_of(world);
             if (!book)
             {
-                std::fprintf(stderr, "fm::ecs: %s: no orders without the flight module, call connect() or load() first\n", name_of(e).c_str());
-                return false;
+                return "no orders without the flight module, call connect() or load() first";
             }
-            for (const Order& o : orders)
+            for (Order& o : orders)
             {
                 if (const char* what = std::visit([e](const auto& order) { return problem(order, e); }, o))
                 {
-                    std::fprintf(stderr, "fm::ecs: %s: %s, orders ignored\n", name_of(e).c_str(), what);
-                    return false;
+                    return what;
                 }
+                std::visit([&](auto& order) {
+                    if constexpr (requires { order.leader; })
+                    {
+                        order.leader = flecs::entity(world, order.leader.id());
+                    }
+                },
+                           o);
             }
             const std::lock_guard lock(book->mutex);
             Queue& queue = book->queues[e.id()];
             if (!append)
             {
+                // Given again what it is doing, maybe every frame: no news.
+                if (orders.empty() || to_string(orders.front()) != queue.running)
+                {
+                    book->end(world, e.id(), queue, OrderEventType::Cancelled, "replaced");
+                }
                 const flecs::entity_t leader = orders.empty() || queue.orders.empty() ? 0 : leader_of(queue.orders.front());
                 if (leader && leader == leader_of(orders.front()))
                 {
@@ -1039,7 +1083,17 @@ namespace fm::ecs
             {
                 queue.orders.push_back(std::move(o));
             }
-            return true;
+            return {};
+        }
+
+        bool give_or_print(flecs::entity e, std::vector<Order> orders, bool append)
+        {
+            const std::string why = give(e, std::move(orders), append);
+            if (!why.empty())
+            {
+                std::fprintf(stderr, "fm::ecs: %s: %s, orders ignored\n", display_name(e).c_str(), why.c_str());
+            }
+            return why.empty();
         }
     } // namespace
 
@@ -1090,14 +1144,24 @@ namespace fm::ecs
         return r ? std::optional<NamedRunway>(*r) : std::nullopt;
     }
 
+    std::vector<NamedRunway> runways(const flecs::world& world)
+    {
+        return detail::runways({ book_of(world) });
+    }
+
     bool order(flecs::entity e, std::vector<Order> orders)
     {
-        return give(e, std::move(orders), false);
+        return give_or_print(e, std::move(orders), false);
     }
 
     bool then(flecs::entity e, std::vector<Order> orders)
     {
-        return give(e, std::move(orders), true);
+        return give_or_print(e, std::move(orders), true);
+    }
+
+    std::string give_orders(flecs::entity e, std::vector<Order> orders, bool append)
+    {
+        return give(e, std::move(orders), append);
     }
 
     bool form_up(flecs::entity leader, const std::vector<flecs::entity>& wingmen, FormationShape shape, double spacing)
@@ -1120,7 +1184,11 @@ namespace fm::ecs
         if (const std::shared_ptr<OrderBook::Data> book = book_of(e.world()))
         {
             const std::lock_guard lock(book->mutex);
-            book->queues.erase(e.id());
+            if (const auto found = book->queues.find(e.id()); found != book->queues.end())
+            {
+                book->end(e.world(), e.id(), found->second, OrderEventType::Cancelled, "cancelled");
+                book->queues.erase(found);
+            }
         }
     }
 
@@ -1142,6 +1210,11 @@ namespace fm::ecs
             return {};
         }
         return { found->second.orders.begin(), found->second.orders.end() };
+    }
+
+    std::vector<OrderEvent> order_events(const flecs::world& world, std::uint64_t after)
+    {
+        return detail::order_events({ book_of(world) }, after);
     }
 
     namespace detail
@@ -1191,6 +1264,46 @@ namespace fm::ecs
                 }
             }
             return elevation;
+        }
+
+        std::vector<NamedRunway> runways(const OrderBook& book)
+        {
+            if (!book.data)
+            {
+                return {};
+            }
+            const std::lock_guard lock(book.data->mutex);
+            return { book.data->runways.begin(), book.data->runways.end() };
+        }
+
+        std::vector<OrderEvent> order_events(const OrderBook& book, std::uint64_t after)
+        {
+            if (!book.data)
+            {
+                return {};
+            }
+            const std::lock_guard lock(book.data->mutex);
+            const std::deque<OrderEvent>& events = book.data->events;
+            const auto first = std::find_if(events.begin(), events.end(), [&](const OrderEvent& e) { return e.number > after; });
+            return { first, events.end() };
+        }
+
+        void each_with_orders(const flecs::world& world, const std::function<void(flecs::entity, const std::deque<Order>&)>& visit)
+        {
+            const std::shared_ptr<OrderBook::Data> book = book_of(world);
+            if (!book)
+            {
+                return;
+            }
+            const std::lock_guard lock(book->mutex);
+            for (const auto& [id, queue] : book->queues)
+            {
+                const flecs::entity e(world, id);
+                if (e.is_alive() && !queue.orders.empty())
+                {
+                    visit(e, queue.orders);
+                }
+            }
         }
     } // namespace detail
 

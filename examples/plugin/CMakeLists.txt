@@ -22,6 +22,8 @@ if(FM_BUILD_TESTS AND UNIX AND NOT APPLE AND TARGET flecs::flecs_static)
   add_library(fm_flight_plugin_static_flecs MODULE
     flight_plugin.cpp ${PROJECT_SOURCE_DIR}/adapters/flecs/src/flight_module.cpp
     ${PROJECT_SOURCE_DIR}/adapters/flecs/src/autopilot.cpp
+    ${PROJECT_SOURCE_DIR}/adapters/flecs/src/catalogue.cpp
+    ${PROJECT_SOURCE_DIR}/adapters/flecs/src/control.cpp
     ${PROJECT_SOURCE_DIR}/adapters/flecs/src/orders.cpp
     ${PROJECT_SOURCE_DIR}/adapters/flecs/src/runways.cpp)
   target_include_directories(fm_flight_plugin_static_flecs PRIVATE

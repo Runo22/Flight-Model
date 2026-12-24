@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "fm/ecs/autopilot.hpp"
+#include "fm/ecs/control.hpp"
 #include "fm/ecs/orders.hpp"
 
 namespace fm::ecs
@@ -566,9 +567,10 @@ namespace fm::ecs
         }
 
         // In the order in which they run; world.system(name) finds them.
-        reserve_systems(world, { "AutopilotSystem", "OrderSystem", "FlightSequenceSystem", "FollowSystem", "TrafficSystem", "FlightSystem" });
+        reserve_systems(world, { "ControlSystem", "AutopilotSystem", "OrderSystem", "FlightSequenceSystem", "FollowSystem", "TrafficSystem", "FlightSystem" });
         detail::register_autopilot(world);
         detail::register_orders(world);
+        detail::register_control(world);
 
         // Commands other entities (the flight members), so it must stay single threaded.
         world.system<FlightSequence>("FlightSequenceSystem")
@@ -859,7 +861,7 @@ namespace fm::ecs
             module.destruct();
         }
         // This binary may stay loaded and call load() again: forget the cached ids.
-        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, TransformBinding, FlightSettings, Paused, FlightSequence, OrderBook, Autopilot>();
+        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, TransformBinding, FlightSettings, Paused, FlightSequence, OrderBook, Autopilot, ControlHub>();
     }
 
     flecs::entity module_entity(const flecs::world& world)

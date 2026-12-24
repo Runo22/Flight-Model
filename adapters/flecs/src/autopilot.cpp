@@ -248,20 +248,7 @@ namespace fm::ecs
 
     bool enable_autopilot(flecs::entity e, const VehicleParams& params, double delay)
     {
-        const char* why = nullptr;
-        if (!e || !e.is_alive())
-        {
-            why = "the entity does not exist";
-        }
-        else if (!module_entity(e.world()) || !geo(e.world()) || !e.world().try_get<TransformBinding>())
-        {
-            why = "no game transform is bound, call connect() first";
-        }
-        else if (!(delay > 0.0) || !std::isfinite(delay))
-        {
-            why = "the delay must be positive";
-        }
-        if (why)
+        if (const char* why = detail::autopilot_problem(e, delay))
         {
             std::fprintf(stderr, "fm::ecs::enable_autopilot: not enabled, %s\n", why);
             return false;
@@ -301,6 +288,19 @@ namespace fm::ecs
 
     namespace detail
     {
+        const char* autopilot_problem(flecs::entity e, double delay)
+        {
+            if (!e || !e.is_alive())
+            {
+                return "the entity does not exist";
+            }
+            if (!module_entity(e.world()) || !geo(e.world()) || !e.world().try_get<TransformBinding>())
+            {
+                return "no game transform is bound, call connect() first";
+            }
+            return delay > 0.0 && std::isfinite(delay) ? nullptr : "the delay must be positive";
+        }
+
         void register_autopilot(flecs::world& world)
         {
             world.component<Autopilot>();

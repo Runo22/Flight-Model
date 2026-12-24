@@ -21,9 +21,10 @@ target_compile_options(fm_tests PRIVATE ${FM_WARNINGS})
 add_test(NAME fm_tests COMMAND fm_tests)
 
 if(TARGET fm::flecs)
-  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_flecs.cpp test_orders.cpp
-    test_runways.cpp)
-  target_link_libraries(fm_flecs_tests PRIVATE fm::flecs)
+  find_package(Threads REQUIRED)
+  add_executable(fm_flecs_tests test_main.cpp test_autopilot.cpp test_control.cpp test_flecs.cpp
+    test_orders.cpp test_runways.cpp)
+  target_link_libraries(fm_flecs_tests PRIVATE fm::flecs Threads::Threads)
   target_compile_options(fm_flecs_tests PRIVATE ${FM_WARNINGS})
   add_test(NAME fm_flecs_tests COMMAND fm_flecs_tests)
 
@@ -43,6 +44,8 @@ if(TARGET fm::flecs)
     list(TRANSFORM fm_core_sources PREPEND "${PROJECT_SOURCE_DIR}/")
     add_executable(fm_resim_scenarios ${fm_resim_sources} ${fm_core_sources}
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/autopilot.cpp
+      ${PROJECT_SOURCE_DIR}/adapters/flecs/src/catalogue.cpp
+      ${PROJECT_SOURCE_DIR}/adapters/flecs/src/control.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/flight_module.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/orders.cpp
       ${PROJECT_SOURCE_DIR}/adapters/flecs/src/runways.cpp
@@ -54,7 +57,6 @@ if(TARGET fm::flecs)
     # Release flags define NDEBUG, which would turn the asserts off again.
     target_compile_options(fm_resim_scenarios PRIVATE
       $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-    find_package(Threads REQUIRED)
     target_link_libraries(fm_resim_scenarios PRIVATE Threads::Threads
       $<$<PLATFORM_ID:Windows>:wsock32 ws2_32 dbghelp>)
     message(STATUS "fm_resim_scenarios: built with a debug Flecs")
