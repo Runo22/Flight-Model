@@ -383,7 +383,7 @@ namespace fm::qt
                 const Field* f = field(text_of(name));
                 return f ? f->widget : nullptr;
             };
-            const auto beside = [fresh](std::initializer_list<QWidget*> widgets) {
+            const auto beside = [](std::initializer_list<QWidget*> widgets) {
                 auto* row = new QHBoxLayout;
                 for (QWidget* w : widgets)
                 {

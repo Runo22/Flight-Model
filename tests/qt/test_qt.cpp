@@ -17,6 +17,8 @@
 #include <QTableView>
 #include <QThread>
 
+#include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -334,6 +336,62 @@ TEST_CASE("qt link: cleared on another thread, connected to another world")
     CHECK(ui.link.status().aircraft.size() == 1);
     CHECK(ui.link.status().aircraft.front().name == "Falcon 1");
     ui.link.clearControl();
+}
+
+TEST_CASE("qt link: a world on its own thread that comes and goes")
+{
+    fm::qt::FlightLink link;
+    link.setInterval(1);
+    int answers = 0;
+    QObject::connect(&link, &fm::qt::FlightLink::answered, [&] { ++answers; });
+    fm::qt::FlightPanel panel(&link);
+    panel.show();
+    std::atomic<bool> running { true };
+    std::atomic<int> worlds { 0 };
+    std::thread simulation([&] {
+        while (running)
+        {
+            Game g;
+            g.flying("Viper 1", presets::fast_jet(), kNorth, 90.0, 200.0);
+            link.setControl(ecs::control(g.world));
+            for (int i = 0; i < 40 && running; ++i)
+            {
+                g.world.progress(kFrame);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            // With and without a word before the world goes.
+            if (++worlds % 2)
+            {
+                link.clearControl();
+            }
+        }
+        link.clearControl();
+    });
+    int sent = 0;
+    QElapsedTimer clock;
+    clock.start();
+    while (worlds < 4 && clock.elapsed() < 20000)
+    {
+        QApplication::processEvents();
+        if (!link.status().aircraft.empty())
+        {
+            const qulonglong id = link.status().aircraft.front().id;
+            panel.selectEntity(id);
+            link.order({ id }, { { "Land", { { "runway", "Konya" } } } });
+            link.command(QLatin1String("list"));
+            link.name(id + 1);
+            sent += 2;
+        }
+    }
+    running = false;
+    simulation.join();
+    link.poll();
+    link.poll();
+    CHECK(worlds >= 4);
+    CHECK(sent > 0);
+    CHECK(answers == sent); // every one, whatever became of its world
+    CHECK(link.pending() == 0);
+    CHECK(!link.connected());
 }
 
 TEST_CASE("qt link: a world that ends before the link")

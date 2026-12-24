@@ -133,8 +133,8 @@ namespace fm::qt
             {
                 if (!ids.contains(a.id))
                 {
-                    const double d = own ? distance(own->position, a.position) : 0.0;
-                    all.push_back({ &a, std::isfinite(d) ? d : 1e12 });
+                    const double away = own ? distance(own->position, a.position) : 0.0;
+                    all.push_back({ &a, std::isfinite(away) ? away : 1e12 });
                 }
             }
             std::stable_sort(all.begin(), all.end(), [](const Leader& a, const Leader& b) { return a.distance < b.distance; });
