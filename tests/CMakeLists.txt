@@ -100,6 +100,20 @@ if(TARGET fm::flecs)
   endif()
 endif()
 
+if(TARGET fm::qt)
+  find_package(Threads REQUIRED)
+  add_executable(fm_qt_tests qt/main_qt.cpp qt/run_tests.cpp qt/test_qt.cpp qt/without_qt.cpp)
+  target_include_directories(fm_qt_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(fm_qt_tests PRIVATE fm::qt Threads::Threads)
+  target_compile_options(fm_qt_tests PRIVATE ${FM_WARNINGS})
+  add_test(NAME fm_qt_tests COMMAND fm_qt_tests)
+  if(WIN32)
+    # Qt's DLLs (CMake 3.22 or later).
+    set_tests_properties(fm_qt_tests PROPERTIES ENVIRONMENT_MODIFICATION
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${FM_QT_LINK}>")
+  endif()
+endif()
+
 # Measured performance of every preset against reference values (docs/PRESETS.md).
 add_executable(fm_performance_report performance_report.cpp)
 target_link_libraries(fm_performance_report PRIVATE fm::core)

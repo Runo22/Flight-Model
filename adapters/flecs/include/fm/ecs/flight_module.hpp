@@ -14,6 +14,15 @@
 //   // each frame: write TerrainHeight (meters), world.progress(dt), read game::Transform
 #pragma once
 
+// Qt's keywords are macros: `slots` would take FlightTakeoff::slots out of the struct, `emit` a
+// function out of Flecs. Without them while this header is read, it can come after Qt's headers.
+#pragma push_macro("emit")
+#pragma push_macro("signals")
+#pragma push_macro("slots")
+#undef emit
+#undef signals
+#undef slots
+
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -519,3 +528,7 @@ namespace fm::ecs
     flecs::entity connect(flecs::world& world, double latitude, double longitude, flecs::entity transform);
 
 } // namespace fm::ecs
+
+#pragma pop_macro("slots")
+#pragma pop_macro("signals")
+#pragma pop_macro("emit")

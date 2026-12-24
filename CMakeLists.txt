@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(flight_model VERSION 0.1.0 LANGUAGES C CXX)
 
 option(FM_BUILD_FLECS_MODULE "Build the Flecs adapter module" ON)
+option(FM_BUILD_QT "Build the Qt widgets (fm::qt) when Qt is available" ON)
 # Fetching is only allowed for standalone builds: inside a game the module must use the
 # game's Flecs (FM_FLECS_TARGET), never a private copy.
 option(FM_FETCH_FLECS "Fetch Flecs when no flecs target or package is available"
@@ -54,6 +55,9 @@ set_target_properties(flight_model PROPERTIES POSITION_INDEPENDENT_CODE ON)
 # --- Flecs adapter ----------------------------------------------------------------------
 if(FM_BUILD_FLECS_MODULE)
   add_subdirectory(adapters/flecs)
+  if(FM_BUILD_QT)
+    add_subdirectory(adapters/qt)
+  endif()
 endif()
 
 # --- Tests and examples -----------------------------------------------------------------

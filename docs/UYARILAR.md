@@ -13,10 +13,27 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 * **Durum listesi yalnızca bir `Control` varken süre harcar.** Ölçülen ek süre kare başına
   20 uçakta ~0,05 ms, 200 uçakta ~1 ms, 1000 uçakta ~1,9 ms (geliştirme makinesinde).
 
+## Qt (`fm::qt`)
+
+* **`setControl()` ve `clearControl()` her iş parçacığından çağrılır, geri kalan her şey yalnızca
+  arayüzünkinden.** `fm::ecs::control(world)` ise dünyanın iş parçacığında alınır.
+* **DLL kaldırılmadan önce sıra:** `browser->removeMenuHook(hook)`, menüyü ve paneli sil,
+  `link->clearControl()`. Menünün ve panelin kodu eklentideyse onların bir geri çağrısı içinden
+  kaldırma; işi kuyruğa at.
+* **Aynı Qt.** Proje Qt'yi `find_package` ile flight-model'den önce bulmalı; yoksa CMake kurulu olan
+  başka bir Qt'yi seçebilir.
+* **Qt'nin `slots` anahtar kelimesi bir makrodur.** Uçuş modelinin başlıkları Qt'ninkilerden sonra
+  da eklenebilir. Ama `FlightTakeoff::slots` alanını Qt kullanan bir `.cpp` içinde yazacaksan orada
+  `QT_NO_KEYWORDS` tanımla ya da `#undef slots` yap.
+* **Seçili uçak silinince seçim boşalır**, yanındaki uçağa geçmez; emir yanlış uçağa gitmez.
+* **Panel yalnızca görünürken yenilenir**, `FlightLink` ise bağlı olduğu sürece durumu okur.
+  Hiç gerekmiyorsa `clearControl()`.
+
 ## Sayılar
 
 * **Ondalık ayırıcı noktadır.** `40.3` geçerlidir, `40,3` reddedilir. Türkçe yerel ayarda
-  `QString::number(x, 'f', 6)` nokta yazar, `QLocale().toString(x)` virgül yazar.
+  `QString::number(x, 'f', 6)` nokta yazar, `QLocale().toString(x)` virgül yazar. `fm::qt`
+  formunda virgül de yazılabilir.
 
 ## Metin komutları (`command`)
 
