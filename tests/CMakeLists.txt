@@ -108,9 +108,10 @@ if(TARGET fm::qt)
   target_compile_options(fm_qt_tests PRIVATE ${FM_WARNINGS})
   add_test(NAME fm_qt_tests COMMAND fm_qt_tests)
   if(WIN32)
-    # Qt's DLLs (CMake 3.22 or later).
+    # Qt's DLLs (CMake 3.22 or later). Found again: adapters/qt sees its own Qt5::Widgets only.
+    find_package(Qt5 REQUIRED COMPONENTS Widgets)
     set_tests_properties(fm_qt_tests PROPERTIES ENVIRONMENT_MODIFICATION
-      "PATH=path_list_prepend:$<TARGET_FILE_DIR:${FM_QT_LINK}>")
+      "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Widgets>")
   endif()
 endif()
 

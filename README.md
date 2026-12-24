@@ -142,7 +142,7 @@ Options:
 | `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.2.0`) when no Flecs target exists; never when added with `add_subdirectory` |
 | `FM_FLECS_SHARED` | `OFF` | build fetched Flecs as a shared library |
 | `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper; empty = `<flecs_includer.h>` when it is on the include path, else `<flecs.h>` |
-| `FM_BUILD_QT` | `ON` | offer `fm::qt` when Qt Widgets is there: the project's `Qt5::Widgets` or `Qt6::Widgets`, else an installed one. Inside another project it is only built when something links it |
+| `FM_BUILD_QT` | `ON` | offer `fm::qt` when Qt 5 Widgets is there: the project's `Qt5::Widgets`, else an installed Qt 5 (5.12 or later; never Qt 6). Inside another project it is only built when something links it |
 | `FM_BUILD_TESTS`, `FM_BUILD_EXAMPLES` | top-level only | |
 
 As a subdirectory of a game that already has Flecs, add it after the game's Flecs target:
@@ -382,7 +382,7 @@ if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { sho
 
 ### Qt widgets
 
-`fm::qt` (Qt 5.12 or later, Qt 6) is the control layer as widgets: a panel with the aircraft, an
+`fm::qt` (Qt 5, made with 5.15) is the control layer as widgets: a panel with the aircraft, an
 order form, the autopilot, the event log and a console, and entries for the context menu of an
 entity.
 

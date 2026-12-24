@@ -20,8 +20,8 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 * **DLL kaldırılmadan önce sıra:** `browser->removeMenuHook(hook)`, menüyü ve paneli sil,
   `link->clearControl()`. Menünün ve panelin kodu eklentideyse onların bir geri çağrısı içinden
   kaldırma; işi kuyruğa at.
-* **Aynı Qt.** Proje Qt'yi `find_package` ile flight-model'den önce bulmalı; yoksa CMake kurulu olan
-  başka bir Qt'yi seçebilir.
+* **Qt 5, projeninkiyle aynı.** Proje onu `find_package(Qt5 ...)` ile flight-model'den önce bulmalı;
+  yoksa CMake kurulu olan başka bir Qt 5'i seçebilir. Qt 6 hiçbir zaman seçilmez.
 * **Qt'nin `slots` anahtar kelimesi bir makrodur.** Uçuş modelinin başlıkları Qt'ninkilerden sonra
   da eklenebilir. Ama `FlightTakeoff::slots` alanını Qt kullanan bir `.cpp` içinde yazacaksan orada
   `QT_NO_KEYWORDS` tanımla ya da `#undef slots` yap.

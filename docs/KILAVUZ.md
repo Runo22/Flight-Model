@@ -328,7 +328,7 @@ ya da `wait()` ile bekleme, program kilitlenir.
 
 ### Hazır Qt paneli ve sağ tık menüsü (`fm::qt`)
 
-Yukarıdaki tablonun tamamı Qt widget'ı olarak hazırdır (`adapters/qt`, Qt 5.12+ ya da Qt 6). Hepsi
+Yukarıdaki tablonun tamamı Qt widget'ı olarak hazırdır (`adapters/qt`, Qt 5; 5.15 ile sınandı). Hepsi
 `Control` ile çalışır; dünya başka bir iş parçacığında olabilir. Örnek program:
 `examples/qt/flight_panel.cpp` (`fm_qt_panel`).
 
@@ -519,7 +519,7 @@ platformlarıyla `spawn` hazır gelir.
 | Arayüzde cevap gelmiyor | Oyun `progress()` çağırmıyor, ya da cevap dünyanın iş parçacığında bekleniyor |
 | Qt panelinde "The flight model is not loaded" | `link->setControl(...)` çağrılmadı ya da dünya kapandı |
 | rpe menüsünde "Flight" yok | Varlığın `Transform`'u yok, ya da `addEntityMenuHook` başka bir tarayıcıya yapıldı |
-| `fm::qt` hedefi yok | CMake Qt Widgets bulamadı: `find_package(Qt5 ...)` flight-model'den önce olmalı |
+| `fm::qt` hedefi yok | CMake Qt 5 Widgets bulamadı (Qt 6 kullanılmaz): `find_package(Qt5 ...)` flight-model'den önce olmalı |
 | `... is not a number` | Sayı virgülle yazılmış: `40.3` olmalı |
 | `... fits several` | Ad birden çok uçağa uyuyor: daha uzun yaz, `#numara` ya da çağrı adı kullan |
 | Emirler kendiliğinden bitti | Olay günlüğüne bak: `Failed` satırının `text` alanı nedeni söyler |
