@@ -187,8 +187,9 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
 
 ### Faz 7 — Araçlar
 - Debug çizimi: rota, L1 hedef noktası, formasyon slotları, arazi tabanı.
-- Qt arayüzü: panel ya da özellik editöründe sağ tık menüsü. Gereken her şey hazır
-  (`fm/ecs/control.hpp`, `catalogue.hpp`); bkz. [`KILAVUZ.md`](KILAVUZ.md#4-kontrol-katmanı-arayüzler-için).
+- Qt arayüzü: panel ve sağ tık menüsü **var** (`fm::qt`); bkz.
+  [`KILAVUZ.md`](KILAVUZ.md#hazır-qt-paneli-ve-sağ-tık-menüsü-fmqt). Eklenebilecekler: harita,
+  rota çizimi, `spawn` için form.
 - ImGui/ImPlot paneli: canlı grafikler (irtifa, hız, yatış, gaz).
 - CSV kayıt + Python ile çizim betikleri.
 
