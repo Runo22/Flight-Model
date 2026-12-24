@@ -32,6 +32,7 @@ fm::ecs::command(world, "jet loiter 40.1 32.6 3000 radius=2000; land esenboga");
 | tell an aircraft what to do | `fm/ecs/orders.hpp` | [Orders](#orders) |
 | fly the game's own aircraft when the game lets go of them | `fm/ecs/autopilot.hpp` | [Autopilot](#autopilot) |
 | build a panel or a menu, on any thread | `fm/ecs/control.hpp`, `catalogue.hpp` | [Control layer](#control-layer-for-user-interfaces) |
+| have that panel and menu ready made, in Qt | `fm/qt/flight_panel.hpp`, `flight_menu.hpp` | [Qt widgets](#qt-widgets) |
 | give orders as text | `fm/ecs/commands.hpp`, `entities.hpp` | [Text commands](#text-commands) |
 | fly routes and patterns of your own | `fm::ecs::agent(e)` | [Behaviours](#behaviours), [`docs/NAVIGATION.md`](docs/NAVIGATION.md) |
 
@@ -100,8 +101,10 @@ adapters/flecs/             Flecs module (the only code that includes flecs.h)
   autopilot                 takes over aircraft that the game stops moving
   catalogue, control        orders as data, status and commands for user interfaces
   entities, commands        entities by parts of their names, text commands
-tests/                      core and Flecs tests (no external test framework)
+adapters/qt/                Qt widgets on top of control: a panel and context menu entries
+tests/                      core, Flecs and Qt tests (no external test framework)
 examples/                   headless CSV scenarios, Flecs integration, navigation snippets
+examples/qt/                the Qt widgets with a small game
 examples/resim/             live Ankara demos of the resim plugin (needs the game's headers)
 docs/KILAVUZ.md             guide: integration, orders, autopilot, interfaces, text commands (Turkish)
 docs/ROADMAP.md             roadmap (Turkish)
@@ -136,9 +139,10 @@ Options:
 |---|---|---|
 | `FM_BUILD_FLECS_MODULE` | `ON` | build `fm::flecs` |
 | `FM_FLECS_TARGET` | empty | Flecs target to link; must be the Flecs the host uses. Empty = `flecs_library` when your project has a target of that name, else `flecs::flecs` / `flecs::flecs_static` |
-| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.1.2`) when no Flecs target exists; never when added with `add_subdirectory` |
+| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.2.0`) when no Flecs target exists; never when added with `add_subdirectory` |
 | `FM_FLECS_SHARED` | `OFF` | build fetched Flecs as a shared library |
 | `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper; empty = `<flecs_includer.h>` when it is on the include path, else `<flecs.h>` |
+| `FM_BUILD_QT` | `ON` | offer `fm::qt` when Qt 5 Widgets is there: the project's `Qt5::Widgets`, else an installed Qt 5 (5.12 or later; never Qt 6). Inside another project it is only built when something links it |
 | `FM_BUILD_TESTS`, `FM_BUILD_EXAMPLES` | top-level only | |
 
 As a subdirectory of a game that already has Flecs, add it after the game's Flecs target:
@@ -376,6 +380,26 @@ if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { sho
   types, `ui.runways()` the runways.
 * In a plugin, drop every `Control` and answer before the DLL is unloaded.
 
+### Qt widgets
+
+`fm::qt` (Qt 5, made with 5.15) is the control layer as widgets: a panel with the aircraft, an
+order form, the autopilot, the event log and a console, and entries for the context menu of an
+entity.
+
+```cpp
+auto* link = new fm::qt::FlightLink(window);      // the interface's thread
+dock->setWidget(new fm::qt::FlightPanel(link));
+auto* menu = new fm::qt::FlightMenu(link, window);
+menu->addTo(entity_id, popup);                    // a submenu "Flight" in any QMenu
+
+link->setControl(fm::ecs::control(world));        // the world's thread, after connect()
+link->clearControl();                             // any thread, before the module's DLL is unloaded
+```
+
+`addTo` fits a menu hook such as rpe's `addEntityMenuHook`. The forms are built from the catalogue.
+The order of things in a plugin and the details: [`docs/KILAVUZ.md`](docs/KILAVUZ.md) (Turkish) and
+the headers in `adapters/qt/include/fm/qt`.
+
 ### Text commands
 
 `fm/ecs/commands.hpp`: the same orders as text, for a console, a chat line or a scenario file.
@@ -412,7 +436,7 @@ help goto                                      also: types, runways, status, can
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and
 requires Flecs **4.1 or later** (`try_get()` / `try_get_mut()`); it does not check the
 Flecs version at runtime. The adapter and its tests have been built against Flecs
-**4.1.2 and 4.1.6**. To try another version:
+**4.1.2, 4.1.6 and 4.2.0**. To try another version:
 
 ```sh
 cmake -S . -B build -DFM_FLECS_TAG=v4.x.y
@@ -460,8 +484,12 @@ When the module lives in a plugin that the game loads and unloads:
    systems, removes the components from all entities while their destructors are still
    loaded and deletes the module entity. Entities stay alive and keep your components; the
    agents' state is gone, so re-adopt aircraft from your transform after a reload.
-4. Inside systems (deferred mode) `attach*()` is safe; give commands through its `setup`
-   callback, because the components only appear at the end of the frame.
+4. Inside systems `attach*()` is safe; give commands through its `setup` callback, because
+   the components only appear at the end of the frame. Pass the module's functions entities
+   from the system's iterator (`it.entity(i)`, the `each()` entity). Since Flecs 4.2 only
+   those are bound to the system's stage and queue their changes; a handle you kept (in a
+   component, a capture) is bound to the real world and applies changes at once, which a
+   debug Flecs stops with an assert. Rebind it with `e.stage(it)` (4.2) or `e.mut(it)` (4.1).
 5. Host code should not keep queries or cached ids of the module's components across an
    unload.
 
@@ -499,6 +527,7 @@ handedness.
                                                             # sortie, flight
 ./build/examples/fm_flecs_integration
 ./build/examples/fm_navigation                            # docs/NAVIGATION.md, self-checking
+./build/examples/fm_qt_panel                              # the Qt widgets, when Qt is installed
 ```
 
 [`examples/resim/`](examples/resim) holds the live demos of the resim plugin, shown at normal

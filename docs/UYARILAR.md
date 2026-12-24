@@ -13,10 +13,27 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 * **Durum listesi yalnızca bir `Control` varken süre harcar.** Ölçülen ek süre kare başına
   20 uçakta ~0,05 ms, 200 uçakta ~1 ms, 1000 uçakta ~1,9 ms (geliştirme makinesinde).
 
+## Qt (`fm::qt`)
+
+* **`setControl()` ve `clearControl()` her iş parçacığından çağrılır, geri kalan her şey yalnızca
+  arayüzünkinden.** `fm::ecs::control(world)` ise dünyanın iş parçacığında alınır.
+* **DLL kaldırılmadan önce sıra:** `browser->removeMenuHook(hook)`, menüyü ve paneli sil,
+  `link->clearControl()`. Menünün ve panelin kodu eklentideyse onların bir geri çağrısı içinden
+  kaldırma; işi kuyruğa at.
+* **Qt 5, projeninkiyle aynı.** Proje onu `find_package(Qt5 ...)` ile flight-model'den önce bulmalı;
+  yoksa CMake kurulu olan başka bir Qt 5'i seçebilir. Qt 6 hiçbir zaman seçilmez.
+* **Qt'nin `slots` anahtar kelimesi bir makrodur.** Uçuş modelinin başlıkları Qt'ninkilerden sonra
+  da eklenebilir. Ama `FlightTakeoff::slots` alanını Qt kullanan bir `.cpp` içinde yazacaksan orada
+  `QT_NO_KEYWORDS` tanımla ya da `#undef slots` yap.
+* **Seçili uçak silinince seçim boşalır**, yanındaki uçağa geçmez; emir yanlış uçağa gitmez.
+* **Panel yalnızca görünürken yenilenir**, `FlightLink` ise bağlı olduğu sürece durumu okur.
+  Hiç gerekmiyorsa `clearControl()`.
+
 ## Sayılar
 
 * **Ondalık ayırıcı noktadır.** `40.3` geçerlidir, `40,3` reddedilir. Türkçe yerel ayarda
-  `QString::number(x, 'f', 6)` nokta yazar, `QLocale().toString(x)` virgül yazar.
+  `QString::number(x, 'f', 6)` nokta yazar, `QLocale().toString(x)` virgül yazar. `fm::qt`
+  formunda virgül de yazılabilir.
 
 ## Metin komutları (`command`)
 
@@ -48,3 +65,14 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 * **Demo havaalanları (`ankara::kAirfields`) yaklaşıktır.** Örneğin Güvercinlik pisti demoda
   110°, gerçekte ~64°'dir. Demoları bozmamak için değiştirilmediler; gerçek pistler
   `add_turkish_runways()` içindedir.
+
+## Flecs 4.2
+
+* **Oyun, bu kütüphane ve rpe aynı Flecs sürümünü kullanmalı: 4.2.0.** Tek başına derlemede
+  varsayılan odur; oyunun içinde oyunun Flecs'i kullanılır. 4.1 ile de derlenir.
+* **Sistem içinde değişiklik iterator'ın varlığıyla yapılır** (`each()`'in verdiği `e`,
+  `it.entity(i)`). 4.2'de `it.world()` gerçek dünyadır: `it.world().lookup("jet")` ile bulunan
+  varlığa `attach_geo()` çağırmak debug Flecs'te assert verir, release'de sessizce bozar. Saklanan
+  bir varlığı `e.stage(it)` ile bağla. Emir vermek (`order()`, `then()`) her handle ile güvenlidir.
+* **`world.is_deferred()` 4.2'de yok.** Yerine `fm::ecs::changes_wait(world)`: bir sistemin
+  içindeyken `true` döner.

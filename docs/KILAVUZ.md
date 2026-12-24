@@ -9,6 +9,7 @@ bir başlık dosyasına karşılık gelir; ayrıntılı kurallar o dosyanın ba�
 | Uçağa ne yapacağını söylemek: kalk, git, bekle, in, kola gir | `fm/ecs/orders.hpp` | [2](#2-emirler) |
 | Oyunun hareket ettirdiği uçağı, oyun bırakınca uçurmak | `fm/ecs/autopilot.hpp` | [3](#3-otopilot) |
 | Arayüzden durum okumak ve komut vermek | `fm/ecs/control.hpp`, `fm/ecs/catalogue.hpp` | [4](#4-kontrol-katmanı-arayüzler-için) |
+| Bunların hazır Qt paneli ve sağ tık menüsü | `fm/qt/flight_panel.hpp`, `fm/qt/flight_menu.hpp` | [4](#hazır-qt-paneli-ve-sağ-tık-menüsü-fmqt) |
 | Konsoldan ya da dosyadan metinle komut vermek | `fm/ecs/commands.hpp`, `fm/ecs/entities.hpp` | [5](#5-metin-komutları) |
 | Kendi manevran: rota, taksi yolu, overhead break | `fm::ecs::agent(e)` | [`NAVIGATION.md`](NAVIGATION.md) |
 
@@ -325,6 +326,71 @@ Boş bırakılan değer varsayılan sayılır; formdaki boş alanları ayıklama
 Arayüz dünyanın iş parçacığında çalışıyorsa da `Control` kullanılabilir; yalnızca cevabı `get()`
 ya da `wait()` ile bekleme, program kilitlenir.
 
+### Hazır Qt paneli ve sağ tık menüsü (`fm::qt`)
+
+Yukarıdaki tablonun tamamı Qt widget'ı olarak hazırdır (`adapters/qt`, Qt 5; 5.15 ile sınandı). Hepsi
+`Control` ile çalışır; dünya başka bir iş parçacığında olabilir. Örnek program:
+`examples/qt/flight_panel.cpp` (`fm_qt_panel`).
+
+```cmake
+find_package(Qt5 REQUIRED COMPONENTS Widgets)   # projenin kendi Qt'si, flight-model'den önce
+add_subdirectory(external/flight-model)
+target_link_libraries(eklenti PRIVATE fm::qt)   # fm::flecs'i de getirir
+```
+
+| Sınıf | Ne |
+|---|---|
+| `FlightLink` | Dünyayla bağlantı: durumu 100 ms'de bir okur, komut gönderir, cevabı `answered()` sinyaliyle verir |
+| `FlightPanel` | Uçak listesi, emir formu, otopilot, duraklatma, olay günlüğü, komut satırı; pencereye ya da dock'a konur |
+| `FlightMenu` | Bir varlığın sağ tık menüsüne "Flight" alt menüsü: kalk, in, git, bekle, takip, kol, otopilot, duraklat |
+| `OrderEditor` | Yalnız emir formu; kendi pencerende kullanmak için |
+
+```cpp
+#include "fm/ecs/control.hpp"
+#include "fm/qt/flight_link.hpp"
+#include "fm/qt/flight_menu.hpp"
+#include "fm/qt/flight_panel.hpp"
+
+// Arayüzün iş parçacığında:
+auto* link = new fm::qt::FlightLink(window);
+auto* panel = new fm::qt::FlightPanel(link);
+dock->setWidget(panel);
+
+// Dünyanın iş parçacığında, connect() sonrasında:
+link->setControl(fm::ecs::control(world));
+```
+
+rpe'nin varlık listesine bağlamak (rpe'de değişiklik gerekmez):
+
+```cpp
+auto* menu = new fm::qt::FlightMenu(link, window);
+const int hook = browser->addEntityMenuHook([menu](qulonglong id, QMenu& m) { menu->addTo(id, m); });
+
+// Seçim iki tarafta aynı kalsın:
+connect(browser, &rpe::EntityComponentBrowser::entityIdSelected, panel, &fm::qt::FlightPanel::selectEntity);
+connect(panel, &fm::qt::FlightPanel::entitySelected,
+        browser, QOverload<qulonglong>::of(&rpe::EntityComponentBrowser::selectEntity));
+```
+
+Başka bir listede ya da haritada aynı menü `menu->addTo(id, popup)` ile açılır; birden çok uçak için
+`addTo({ lider, kol1, kol2 }, popup)` "Form up behind ..." seçeneğini de ekler. Haritaya tıklanan nokta
+`panel->setPoint(enlem, boylam)` ile emir formuna yazılır.
+
+* Uçuş yapay zekâsı da otopilotu da olmayan varlıkta menü önce "Autopilot"u gösterir. `Transform`'u olmayan varlıkta "Flight" çıkmaz.
+* Menüden verilen komut reddedilirse nedeni bir ileti kutusunda görünür. Kendin göstermek için
+  `menu->setShowProblems(false)` ve `FlightLink::answered` sinyali.
+* Yeni bir emir kataloga eklenince formda ve "Order with values" menüsünde kendiliğinden çıkar.
+
+Kapatırken, uçuş modülünün DLL'i kaldırılmadan önce:
+
+```cpp
+browser->removeMenuHook(hook); // menünün kodu da o DLL'de
+delete menu;
+delete panel;
+link->clearControl();          // her iş parçacığından; dönünce modülden hiçbir şey tutulmaz
+delete link;
+```
+
 ## 5. Metin komutları
 
 Aynı emirler metin olarak: konsol, sohbet satırı ya da senaryo dosyası için.
@@ -451,6 +517,9 @@ platformlarıyla `spawn` hazır gelir.
 | Havadaki uçak park hâlinde sayılıyor (ya da tersi) | `TerrainHeight` yazılmıyor ve yakında kayıtlı pist yok |
 | İniş yanlış yükseklikte | `TerrainHeight` o pistin gerçek rakımını vermiyor (sentetik arazi) |
 | Arayüzde cevap gelmiyor | Oyun `progress()` çağırmıyor, ya da cevap dünyanın iş parçacığında bekleniyor |
+| Qt panelinde "The flight model is not loaded" | `link->setControl(...)` çağrılmadı ya da dünya kapandı |
+| rpe menüsünde "Flight" yok | Varlığın `Transform`'u yok, ya da `addEntityMenuHook` başka bir tarayıcıya yapıldı |
+| `fm::qt` hedefi yok | CMake Qt 5 Widgets bulamadı (Qt 6 kullanılmaz): `find_package(Qt5 ...)` flight-model'den önce olmalı |
 | `... is not a number` | Sayı virgülle yazılmış: `40.3` olmalı |
 | `... fits several` | Ad birden çok uçağa uyuyor: daha uzun yaz, `#numara` ya da çağrı adı kullan |
 | Emirler kendiliğinden bitti | Olay günlüğüne bak: `Failed` satırının `text` alanı nedeni söyler |

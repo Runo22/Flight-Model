@@ -987,7 +987,7 @@ namespace fm::ecs
             {
                 return failed("spawn needs a geodetic origin, call connect() first");
             }
-            if (world.is_deferred())
+            if (changes_wait(world))
             {
                 return failed("spawn does not work inside a system, use Control::command()");
             }
