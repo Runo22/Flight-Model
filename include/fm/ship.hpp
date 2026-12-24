@@ -33,6 +33,7 @@ namespace fm
         void hold(double course, double altitude, double speed, AltitudeRef altitude_ref = AltitudeRef::Absolute);
         // Speed through the water: 0 stops, negative goes astern, NaN keeps.
         void set_speed(double speed);
+        void use_default_speed(); // back to the cruise speed
         // on_arrival: ContinueStraight keeps going, Loiter and Land stop and keep station there.
         void go_to(const Vec3& point, const GoToOptions& options = {});
         // Legs with fly-by turns. on_end: Loiter circles the last waypoint with

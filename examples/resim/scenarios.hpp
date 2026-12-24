@@ -1,11 +1,15 @@
 // Live flight demos around Ankara for the resim plugin. A scenario spawns its aircraft, gives
 // the first commands and registers its logic (helpers.hpp: every_frame), which follows the
 // flight at normal speed in the game's own frames: later commands (split, landing, taxi
-// back), milestones in the log. Running a scenario again restarts it.
+// back), milestones in the log. One without such logic is a script of text commands
+// (formation_goto, syria_orbit). Running a scenario again restarts it.
 #pragma once
 ///////////////////////////////////////////////////////////////////////////////
 // Standart Headers
 #include <string>
+///////////////////////////////////////////////////////////////////////////////
+// External Headers
+#include "fm/ecs/flight_module.hpp"
 ///////////////////////////////////////////////////////////////////////////////
 
 namespace demo
@@ -89,8 +93,17 @@ namespace demo
         { "relief", "Station relief: Aksungur takes over the orbit, Anka lands at Akinci", relief },
     };
 
-    // Runs the scenario called `name`. Returns its title, or an "[ERR] ..." message when there
-    // is no scenario with that name.
-    std::string run_scenario(const char* name);
+    // Runs the scenario called `text`, or carries out text commands (fm/ecs/commands.hpp), one or
+    // a whole script:
+    //   run_scenario("anka3_tour");                               // its title
+    //   run_scenario("kaan wing 1 goto 40.3 32.7 5000; land");    // "OK Kaan Wing-1: ..."
+    //   run_scenario("spawn f16 Viper akinci\nviper takeoff");    // a scenario as text
+    // Returns "[ERR] ..." when something is wrong. Upper / lower case, spaces and dashes in the
+    // name do not matter. Not inside a system (see fm::ecs::Control::command() for other threads).
+    std::string run_scenario(const char* text);
+
+    // Adds "run <scenario>", "stop [scenario]" and "scenarios" to the text commands of the world.
+    // Called by bind_world().
+    void add_scenario_commands(flecs::world& world);
 
 } // namespace demo

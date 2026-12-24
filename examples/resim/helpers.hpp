@@ -5,9 +5,7 @@
 // conversions use the projection cached at bind time (plain math, no ECS lookup).
 //
 // Plugin load / unload:
-//   fm::ecs::load(world);
-//   fm::ecs::set_geo_origin(world, 39.93, 32.80); // optional, bind_world() sets it when missing
-//   fm::ecs::bind_geo_transform<resim::core::Transform>(world);
+//   fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // module, origin, transform
 //   bind_world(world);
 //   ...
 //   unbind_world();
@@ -21,6 +19,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 // External Headers
 #include "fm/ecs/flight_module.hpp"
+#include "fm/ecs/orders.hpp"
 #include "fm/presets.hpp"
 ///////////////////////////////////////////////////////////////////////////////
 // Resim Headers
@@ -82,13 +81,17 @@ struct DemoSetup
     bool synthetic_terrain = true;
     // resim::core::WaypointList follows the route each agent flies (routes, go_to, the route
     // after a takeoff, shown from the start of the takeoff), with current_index on the
-    // waypoint it flies to.
+    // waypoint it flies to; for an ordered orbit it has the center.
     bool show_routes = true;
 };
 
 // Binds the helpers to the plugin's world: caches the geodetic projection and adds the demo
 // systems (scenario logic, route display, synthetic terrain) in the flight module's scope, so
-// fm::ecs::unload() removes them. Call after fm::ecs::load(). Calling it again is harmless.
+// fm::ecs::unload() removes them. Registers the runways of ankara::kAirfields for orders
+// (fm/ecs/orders.hpp) as "Akinci", "Esenboga" and "Guvercinlik". The text commands
+// (fm/ecs/commands.hpp) spawn the game's platforms and get run, stop and scenarios
+// (scenarios.hpp).
+// Call after fm::ecs::load(). Calling it again is harmless.
 // Without it, the first helper call binds to resim::core::get_world() with the defaults.
 void bind_world(flecs::world& world, const DemoSetup& setup = {});
 // Stops the running scenarios and forgets the world. Call before fm::ecs::unload().
@@ -126,7 +129,7 @@ bool scenario_running(const char* name);
 // Creates an entity with the game's components and gives it a flight AI. For a parked
 // aircraft `t.alt_m` is ignored and the ground height is used. An existing entity with the
 // same name is reused and starts clean (running a scenario again restarts it): its formation,
-// flight sequence and route display from the last run are removed.
+// flight sequence, orders and route display from the last run are removed.
 // `setup` gets the new agent before it is stored: its commands also work inside a system
 // (scenario logic), where Flecs adds the agent only when the system ends and
 // fm::ecs::agent(e) still returns the old one (or nullptr).

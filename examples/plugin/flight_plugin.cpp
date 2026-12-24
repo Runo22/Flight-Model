@@ -101,33 +101,21 @@ namespace
         world.system<const game::Hot, fm::ecs::TerrainHeight>("TerrainIn")
             .kind(flecs::PreUpdate)
             .each([](const game::Hot& hot, fm::ecs::TerrainHeight& terrain) { terrain.value = hot.height; });
-
-        // GeoPose -> Transform every frame, and Transform -> agent whenever the game itself
-        // moves an entity (teleport, respawn): the agent continues from the new place.
-        fm::ecs::bind_geo_transform<game::Transform>(world);
     }
 
 } // namespace
 
 FLIGHT_PLUGIN_API bool flight_plugin_load(ecs_world_t* raw_world)
 {
-    // Check before touching the world: with a private copy of Flecs every call would crash.
-    if (ecs_os_api.malloc_ == nullptr || ecs_os_api.strdup_ == nullptr)
-    {
-        std::fprintf(stderr,
-                     "flight plugin: linked against a different Flecs than the host, "
-                     "refusing to load\n");
-        return false;
-    }
     flecs::world world(raw_world); // non-owning
-    const flecs::entity module = fm::ecs::load(world);
+    // The module, the geodetic origin and game::Transform in one call: the agents write it every
+    // frame, and continue from the new place whenever the game itself moves an entity (teleport,
+    // respawn). Refuses (empty entity) when this plugin has a private copy of Flecs.
+    const flecs::entity module = fm::ecs::connect<game::Transform>(world, 41.1, 29.1);
     if (!module)
     {
+        std::fprintf(stderr, "flight plugin: refusing to load\n");
         return false;
-    }
-    if (!fm::ecs::geo(world))
-    {
-        fm::ecs::set_geo_origin(world, 41.1, 29.1);
     }
 
     const flecs::entity previous_scope = world.set_scope(module);

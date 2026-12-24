@@ -51,6 +51,9 @@ namespace fm
         // Speed target in TAS (m/s), CAS (m/s) or Mach. CAS and Mach targets are held while
         // the altitude changes (the true airspeed follows).
         void set_speed(double speed, SpeedRef ref = SpeedRef::True);
+        // Forgets the commanded speed: back to the cruise schedule, and the endurance speed in
+        // orbits.
+        void use_default_speed();
         // Fuel on board (kg, clamped to the capacity): refuelling, or a different load. Empty
         // tanks stop the engines; fuel restarts them.
         void set_fuel(double fuel);
@@ -163,6 +166,7 @@ namespace fm
         double break_spacing(const Runway& runway, double interval, double initial_speed) const;
         double turn_radius(double speed) const;
         double rotate_speed(double density) const;
+        double approach_speed(double density) const; // m/s TAS, on final
 
     private:
         struct Command
@@ -242,9 +246,9 @@ namespace fm
         double loiter_radius_default() const;
         // Speed flown without a command: the cruise schedule, or the endurance speed in orbits.
         double default_speed(const AtmosphereSample& atm) const;
+        double default_descent_angle() const;                      // rad
         double cruise_speed_at(const AtmosphereSample& atm) const; // TAS of the cruise schedule
         double loiter_calibrated_speed() const;
-        double approach_speed(double density) const;
         // Slowest touchdown speed within touchdown_aoa (landing flaps); 0 without that limit.
         double touchdown_speed_min(double density) const;
         double min_drag_speed(double density) const; // best climb angle, roughly
@@ -351,6 +355,7 @@ namespace fm
         double flare_height_ = 0.0; // m, wheel height where the flare started (lag included)
         double flare_sink_ = 0.0;   // m/s, sink rate at the flare start
         double runway_elevation_ = 0.0;
+        Vec2 runway_elevation_at_ {}; // where that is known, see kGroundReferenceRange
 
         FormationSlot slot_ {};
         LeaderState leader_ {};

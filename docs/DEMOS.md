@@ -10,8 +10,9 @@ Dosyalar resim başlıklarına bağlıdır ve eklentiye olduğu gibi eklenir. Re
 testler derler: `tests/resim/stub/` resim API'sinin küçük bir taklididir (kullanılan
 bileşenler oyundaki tanımlarıyla aynı tutulur). `fm_resim_<senaryo>` testleri her senaryoyu
 60 Hz'de uçurur ve sonucunu kontrol eder. `fm_resim_restart` yarıda yeniden başlatmayı,
-`fm_resim_all_at_once` on iki senaryonun aynı dünyada birlikte uçuşunu sınar. Biçimlendirme resim projesinin stilindedir (`examples/resim/.clang-format` bu klasörü
-biçimlendirmeye kapatır).
+`fm_resim_all_at_once` bütün senaryoların aynı dünyada birlikte uçuşunu, `fm_resim_commands`
+metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klasörde `clang-format`
+çalıştırılmaz.
 
 | Dosya | İçerik |
 |---|---|
@@ -27,12 +28,10 @@ biçimlendirmeye kapatır).
 
 ```cpp
 // Yüklerken
-fm::ecs::load(world);
-fm::ecs::set_geo_origin(world, 39.93, 32.80);               // isteğe bağlı: yoksa bind_world koyar
-fm::ecs::bind_geo_transform<resim::core::Transform>(world);
-bind_world(world);                                          // DemoSetup ile ayarlanabilir
+fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // modül, merkez, Transform
+bind_world(world);                                             // DemoSetup ile ayarlanabilir
 
-const std::string title = demo::run_scenario("flypast");     // başlık ya da "[ERR] ..." metni
+const std::string title = demo::run_scenario("flypast");       // başlık ya da "[ERR] ..." metni
 
 // Kaldırırken
 unbind_world();
@@ -55,8 +54,34 @@ siler:
 | Sistem | Faz | İş |
 |---|---|---|
 | `DemoScenarios` | `PreStore`, immediate | Senaryo mantıkları. Uçuş modeli adım attıktan ve `Transform` yazıldıktan sonra çalışır. Bir sistemin içinde çalıştığı için var olan ajanlara verilen komutlar (iniş, taksi, tur) hemen etkili olur. Eklenen ya da silinen bileşenler (yeni ajan, `follow()`, `stop_following()`) ise sistem bitince işlenir. Orada oluşturulan bir ajanın komutu `spawn()`'ın `setup` parametresiyle verilir |
-| `DemoRouteDisplay` | `PostUpdate` | `resim::core::WaypointList`, her ajanın uçtuğu rotayı (rota, `go_to`, kalkıştan sonraki rota), `current_index` ile hedef noktayı ve `loop` ile rotanın döngü olup olmadığını gösterir. Rota yalnızca değiştiğinde bir kere dönüştürülür; sonra sadece indeks güncellenir. Rota olmayan şeyler (tur merkezi) için `show_waypoints()` |
+| `DemoRouteDisplay` | `PostUpdate` | `resim::core::WaypointList`, her ajanın uçtuğu rotayı (rota, `go_to`, kalkıştan sonraki rota), `current_index` ile hedef noktayı ve `loop` ile rotanın döngü olup olmadığını gösterir. Rota yalnızca değiştiğinde bir kere dönüştürülür; sonra sadece indeks güncellenir. `Loiter` emriyle atılan turun merkezi de gösterilir. Diğer şeyler için `show_waypoints()` |
 | `DemoTerrain` | `PreUpdate` | `fm::ecs::TerrainHeight`, `ankara::terrain()` ile doldurulur (`DemoSetup::synthetic_terrain`) |
+
+## Senaryo ve komut çalıştırma
+
+`demo::run_scenario(metin)` bir senaryo adını, metin komutlarını ya da çok satırlı bir betiği
+çalıştırır:
+
+```cpp
+demo::run_scenario("flypast");                                // başlık
+demo::run_scenario("Anka3 Tour");                             // büyük/küçük harf, boşluk, tire fark etmez
+demo::run_scenario("kaan wing 1 goto 40.3 32.7 5000; land");  // "OK Kaan Wing-1: ..."
+demo::run_scenario("spawn f16 Viper akinci\nviper takeoff");  // metin olarak senaryo
+```
+
+Hata varsa cevap `[ERR]` ile başlar. `bind_world()` metin komutlarına şunları ekler; bunlar
+`fm::ecs::command()` ve bir arayüzden `Control::command()` ile de çalışır:
+
+| Komut | İş |
+|---|---|
+| `run <senaryo>` | Senaryoyu (yeniden) başlatır. Adın yalnızca birine uyan bir parçası yeter: `run tour` |
+| `stop [senaryo]` | Mantığını bitirir, adsız hepsininkini. Uçaklar son komutlarını uçar |
+| `scenarios [parça]` | Senaryoları ve hangilerinin çalıştığını listeler |
+| `spawn <platform> <ad> <yer>` | Oyunun prefab'ıyla uçak koyar (Hurjet, Kaan, F-16, TB2, Anka-3, T129 ...) |
+
+Diğer komutlar [`KILAVUZ.md`](KILAVUZ.md#5-metin-komutları) içinde ve `help` cevabındadır. Uzun varlık
+adlarının tamamı gerekmez: `Hurjet_Block2_0012_Ankara` için `hurjet 12` yeter. Sık kullanılan
+birine çağrı adı verilebilir: `h1 = hurjet 12`. Dikkat edilecekler: [UYARILAR.md](UYARILAR.md).
 
 ## Senaryo mantığı
 
@@ -80,8 +105,8 @@ varlık adları birbirinden farklıdır; bu sayede iki senaryo birbirinin uçakl
 | Ad | Ne olur | Gösterdiği |
 |---|---|---|
 | `anka3_tour` | Akıncı pist 03 başındaki Anka-3 kalkar, iki noktalı rotayı uçar ve aynı piste iner | Park hâlinde `follow_route` (önce kalkış), rota sonunda iniş, eşik + yönden pist |
-| `formation_goto` | Kaan ve iki Anka-3 V düzeninde 320 knot ile Akıncı'ya gider ve orada tur atar; bir Hürkuş Gölbaşı üzerinde 6.000 m'de, 2 km yarıçapla tur atar | `formation::vic`, `go_to` (`TrueKnots`, `Keep`, `Loiter`), `loiter` |
-| `syria_orbit` | Hürjet Kuzey Suriye üzerinde tur atar | Projeksiyon merkezinden ~650 km uzakta `loiter` |
+| `formation_goto` | Kaan ve iki Anka-3 V düzeninde 320 knot ile Akıncı'ya gider ve orada tur atar; bir Hürkuş Gölbaşı üzerinde 6.000 m'de, 2 km yarıçapla tur atar | Metin betiği: `spawn`, `formup`, `goto` (`ktas`, `keep`), `loiter` |
+| `syria_orbit` | Hürjet Kuzey Suriye üzerinde tur atar | Metin betiği: projeksiyon merkezinden ~650 km uzakta `loiter` |
 | `rejoin` | Dağınık bir Hürjet, bir Anka-3 ve bir Kızılelma kola girer, Mogan Gölü üzerine gider ve orada tur atar. Kol konumdayken ayrılır: Kızılelma göl üzerinde kalır, Hürjet ve Anka-3 Akıncı'ya overhead break ile sırayla iner | `follow`, "önce kol, sonra git", `stop_following`, `land_flight` |
 | `circuit` | Hürkuş apron'dan taksi yapar, kalkar, Kahramankazan ve Etimesgut üzerinden tur atar, overhead break ile iner, 1.500 m'de durur ve apron'a geri taksi yapar | `TakeoffPlan::taxi/then`, `LandingOptions`, `taxi` |
 | `waypoints` | Anka Akıncı'dan kalkar, köşe keser, 110 KCAS uçar, Elmadağ'ı araziden 400 m yukarıda geçer, Mogan Gölü'nün üstünden geçer ve iner | Köşe kesme / üstünden geçme, `CalibratedKnots`, `AboveTerrain`, 25° seyrüsefer yatışı |
@@ -91,7 +116,7 @@ varlık adları birbirinden farklıdır; bu sayede iki senaryo birbirinin uçakl
 | `recovery` | Esenboğa'nın 2.500 m üstündeki A400M ve Akıncı'nın 2.000 m üstündeki Aksungur iniş alır; önce alçalma turu atarlar, sonra stabil yaklaşmayla inerler | Yüksekten `land()` |
 | `relief` | Batıdaki görev noktasında Anka tur atar. Aksungur Akıncı'dan kalkar ve 300 m yukarıda görevi devralır. Dört dakika birlikte tur attıktan sonra Anka dönüp iner | Görev devri, yükseklik ayrımı |
 
-Testlerde (`ctest -R fm_resim`) günlükler (özet). On iki senaryo birlikte, 27 uçakla kare
+Testlerde (`ctest -R fm_resim`) günlükler (özet). On bir senaryo birlikte, 24 uçakla kare
 başına ~0,2 ms sürer:
 
 ```
@@ -122,7 +147,10 @@ başına ~0,2 ms sürer:
 ## Yeni senaryo eklemek
 
 1. `scenarios.hpp`'de fonksiyonu bildir, `demo_scenarios` listesine ad ve başlıkla ekle.
-2. Fonksiyonda `spawn()` ile uçakları koy (adlar diğer senaryolardan farklı olmalı), ilk
+2. Uçaklar yalnızca emir uçacaksa fonksiyon bir metin betiği çalıştırır (`run_script`, örnek:
+   `formation_goto`); aşağıdaki adımlar gerekmez. Taksi yolu, overhead break ya da duruma bağlı
+   karar isteyen senaryolar C++ ile yazılır.
+3. Fonksiyonda `spawn()` ile uçakları koy (adlar diğer senaryolardan farklı olmalı), ilk
    komutları ver.
-3. Sonraki adımlar varsa `every_frame()` ile mantığı kaydet; durumu `pose()`, `distance()`,
+4. Sonraki adımlar varsa `every_frame()` ile mantığı kaydet; durumu `pose()`, `distance()`,
    `landed_on()`, `slot_error()` ile izle, önemli anları `RESIM_LOG` ile yaz.

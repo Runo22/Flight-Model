@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstring>
 #include <format>
 #include <string>
 #include <vector>
+///////////////////////////////////////////////////////////////////////////////
+// External Headers
+#include "fm/ecs/commands.hpp"
+#include "fm/names.hpp"
 ///////////////////////////////////////////////////////////////////////////////
 // Resim Headers
 #include "helpers.hpp"
@@ -18,6 +21,19 @@
 namespace demo
 {
     using resim::core::PlatformType;
+
+    namespace
+    {
+        // A scenario of text commands (fm/ecs/commands.hpp). What is wrong with it goes to the log.
+        void run_script(const char* script)
+        {
+            const std::string answer = fm::ecs::command(sim_world(), script);
+            if (answer.starts_with("[ERR]"))
+            {
+                RESIM_LOG(agent_demo, info, "{}", answer);
+            }
+        }
+    } // namespace
 
     void anka3_tour()
     {
@@ -50,32 +66,24 @@ namespace demo
 
     void formation_goto()
     {
-        flecs::entity lead = spawn("Kaan", PlatformType::Kaan, { 40.19, 32.05, 5000.0, 0.0, 0.0, 20.0 }, 250.0);
-        for (int k = 0; k < 2; ++k)
-        {
-            flecs::entity wing = spawn(k == 0 ? "Kaan Wing-1" : "Kaan Wing-2", PlatformType::Anka3, { 40.15 - 0.01 * k, 32.04 - 0.01 * k, 5000.0, 0.0, 0.0, 30.0 }, 185.0);
-            fm::ecs::follow(wing, lead, fm::formation::vic(k, 40.0));
-        }
+        run_script(R"(
+            spawn kaan   "Kaan"        40.19 32.05 5000 heading=20 speed=250
+            spawn anka3  "Kaan Wing-1" 40.15 32.04 5000 heading=30 speed=185
+            spawn anka3  "Kaan Wing-2" 40.14 32.03 5000 heading=30 speed=185
+            Kaan formup Kaan Wing-1, Kaan Wing-2 vic spacing=40
+            Kaan goto akinci speed=320 speed_ref=ktas altitude_ref=keep
 
-        fm::GoToOptions goto_opt;
-        goto_opt.speed = 320.0;
-        goto_opt.speed_ref = fm::SpeedRef::TrueKnots;
-        goto_opt.altitude_ref = fm::AltitudeRef::Keep;
-        goto_opt.on_arrival = fm::EndBehavior::Loiter;
-        fm::ecs::agent(lead)->go_to(local(40.0668, 32.5555, 835.0), goto_opt); // Akinci
-
-        const fm::GeoPoint golbasi { 39.99, 32.64, 6000.0 };
-        flecs::entity hurkus = spawn("Hurkus Golbasi", PlatformType::Hurkus, { 39.90, 32.86, 6000.0, 0.0, 0.0, 270.0 }, 125.0);
-        fm::ecs::agent(hurkus)->loiter(local(golbasi), 2000.0);
-        show_waypoints(hurkus, { golbasi });
+            spawn hurkus "Hurkus Golbasi" 39.90 32.86 6000 heading=270 speed=125
+            Hurkus Golbasi loiter 39.99 32.64 6000 radius=2000
+        )");
     }
 
     void syria_orbit()
     {
-        const fm::GeoPoint center { 36.79, 39.85, 10000.0 };
-        flecs::entity hjt = spawn("Hurjet Syria", PlatformType::Hurjet, { 36.78, 39.85, 10000.0, 0.0, 0.0, 270.0 }, 240.0);
-        fm::ecs::agent(hjt)->loiter(local(center), 5000.0);
-        show_waypoints(hjt, { center });
+        run_script(R"(
+            spawn hurjet "Hurjet Syria" 36.78 39.85 10000 heading=270 speed=240
+            Hurjet Syria loiter 36.79 39.85 10000 radius=5000
+        )");
     }
 
     void rejoin()
@@ -530,18 +538,114 @@ namespace demo
         });
     }
 
-    std::string run_scenario(const char* name)
+    // --- By name, or as text ---------------------------------------------------------------
+
+    namespace
     {
-        for (const Scenario& s : demo_scenarios)
+        std::string start(const Scenario& s)
         {
-            if (std::strcmp(s.name, name) == 0)
+            if (sim_world().is_deferred())
             {
-                stop_scenario(s.name);
-                s.run();
-                return s.title;
+                return "[ERR] a scenario does not start inside a system";
             }
+            stop_scenario(s.name);
+            s.run();
+            return s.title;
         }
-        return std::format("[ERR] Failed to find matching scenario: {}", name);
+
+        const Scenario* find_scenario(const std::string& name)
+        {
+            for (const Scenario& s : demo_scenarios)
+            {
+                if (fm::normalized_name(s.name) == fm::normalized_name(name))
+                {
+                    return &s;
+                }
+            }
+            return nullptr;
+        }
+
+        // The ones with `part` in their name; the one called so alone.
+        std::vector<const Scenario*> scenarios_with(const std::string& part)
+        {
+            if (const Scenario* s = find_scenario(part))
+            {
+                return { s };
+            }
+            std::vector<const Scenario*> found;
+            for (const Scenario& s : demo_scenarios)
+            {
+                if (fm::normalized_name(s.name).find(fm::normalized_name(part)) != std::string::npos)
+                {
+                    found.push_back(&s);
+                }
+            }
+            return found;
+        }
+
+        std::string names_of(const std::vector<const Scenario*>& scenarios)
+        {
+            std::string names;
+            for (const Scenario* s : scenarios)
+            {
+                names += (names.empty() ? "" : ", ") + std::string(s->name);
+            }
+            return names;
+        }
+
+        std::string run_command(flecs::world& /*world*/, const std::string& name)
+        {
+            const std::vector<const Scenario*> found = scenarios_with(name);
+            if (found.size() != 1)
+            {
+                return found.empty() ? "[ERR] no scenario called '" + name + "', see scenarios" : "[ERR] which one: " + names_of(found);
+            }
+            return start(*found.front());
+        }
+
+        std::string stop_command(flecs::world& /*world*/, const std::string& name)
+        {
+            std::vector<const Scenario*> found = scenarios_with(name);
+            if (found.empty())
+            {
+                return "[ERR] no scenario called '" + name + "', see scenarios";
+            }
+            std::erase_if(found, [](const Scenario* s) { return !scenario_running(s->name); });
+            for (const Scenario* s : found)
+            {
+                stop_scenario(s->name);
+            }
+            return found.empty() ? "nothing was running" : "stopped: " + names_of(found);
+        }
+
+        std::string scenarios_command(flecs::world& /*world*/, const std::string& part)
+        {
+            const std::vector<const Scenario*> found = scenarios_with(part);
+            std::string text = std::to_string(found.size()) + " scenarios";
+            for (const Scenario* s : found)
+            {
+                text += std::string("\n") + s->name + (scenario_running(s->name) ? " (running): " : ": ") + s->title;
+            }
+            return text;
+        }
+    } // namespace
+
+    std::string run_scenario(const char* text)
+    {
+        if (const Scenario* s = find_scenario(text))
+        {
+            return start(*s);
+        }
+        const std::string answer = fm::ecs::command(sim_world(), text);
+        // One word that is nothing at all.
+        return answer.starts_with("[ERR] no command or aircraft called") ? std::format("[ERR] Failed to find matching scenario: {}", text) : answer;
+    }
+
+    void add_scenario_commands(flecs::world& world)
+    {
+        fm::ecs::add_command(world, { "run", "run <scenario>", "Starts a scenario, or starts it again. A part of its name is enough.", run_command });
+        fm::ecs::add_command(world, { "stop", "stop [scenario]", "Ends its logic, or that of all; the aircraft go on with their last order.", stop_command });
+        fm::ecs::add_command(world, { "scenarios", "scenarios [part of a name]", "The scenarios.", scenarios_command });
     }
 
 } // namespace demo

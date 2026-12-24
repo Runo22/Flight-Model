@@ -1,5 +1,9 @@
 # Navigasyon komutları: noktaya git, loiter, rota
 
+Bu belge uçuş yapay zekâsına (`agent(e)`) doğrudan verilen komutları anlatır: rota, taksi yolu,
+overhead break gibi ayrıntılı manevralar için. "Kalk, şuraya git, in" gibi işler için emirler daha
+kısadır; bkz. [`KILAVUZ.md`](KILAVUZ.md#2-emirler). İkisini aynı uçakta karıştırma.
+
 Bu belgedeki her kod parçası [`examples/navigation.cpp`](../examples/navigation.cpp)
 programından alındı. Program hepsini aynı enlem/boylamlı Flecs dünyasında uçurur, sonuçları
 kendisi kontrol eder ve test olarak çalışır:

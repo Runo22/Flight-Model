@@ -112,6 +112,19 @@ namespace fm
         std::visit([&](auto& m) { set_speed_in(m, speed, speed_ref); }, impl_);
     }
 
+    void FlightAgent::use_default_speed()
+    {
+        // Optional for vehicle models: without it the last commanded speed stays.
+        std::visit(
+            [](auto& m) {
+                if constexpr (requires { m.use_default_speed(); })
+                {
+                    m.use_default_speed();
+                }
+            },
+            impl_);
+    }
+
     void FlightAgent::go_to(const Vec3& point, const GoToOptions& options)
     {
         if (!is_finite(point.xy()) || !usable_altitude(point.z, options.altitude_ref))

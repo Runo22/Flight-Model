@@ -109,6 +109,8 @@ namespace fm
         // endurance speed (FixedWingParams::cruise_speed, loiter_speed).
         void hold(double course, double altitude, double speed, AltitudeRef altitude_ref = AltitudeRef::Absolute, SpeedRef speed_ref = SpeedRef::True);
         void set_speed(double speed, SpeedRef speed_ref = SpeedRef::True);
+        // Forgets the commanded speed: cruise schedule / endurance speed again.
+        void use_default_speed();
         void go_to(const Vec3& point, const GoToOptions& options = {});
         void follow_route(Route route);
         void loiter(const Vec3& center, double radius = 0.0, bool clockwise = true, AltitudeRef altitude_ref = AltitudeRef::Absolute);

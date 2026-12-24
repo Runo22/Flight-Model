@@ -153,6 +153,176 @@ TEST_CASE("presets: twin propeller UAV (Aksungur class)")
     CHECK(landing(p).landed);
 }
 
+TEST_CASE("presets: stealth fighter (KAAN class)")
+{
+    const FixedWingParams p = presets::stealth_fighter();
+    CHECK(within(mach_at(p, 12192.0), 1.8, 0.05));           // Mach 1.8
+    CHECK(ceiling_between(p, feet(52000.0), feet(60000.0))); // 55,000 ft
+    CHECK(takeoff(p).ground_roll < 550.0);
+    const Landing ld = landing(p, 0.3);
+    CHECK(ld.landed);
+    CHECK(ld.go_arounds == 0);
+    CHECK(kt(ld.approach_speed) > 135.0 && kt(ld.approach_speed) < 160.0);
+}
+
+TEST_CASE("presets: light UAV (TB2 class)")
+{
+    const FixedWingParams p = presets::light_uav();
+    const double v = kt(max_level_speed(p, feet(16000.0), true));
+    CHECK(v > 95.0 && v < 120.0);                            // 90-110 KTAS
+    CHECK(ceiling_between(p, feet(19000.0), feet(25000.0))); // 20,000 ft, record 25,030 ft
+    CHECK(within(endurance(p, feet(16000.0)).hours, 27.0, 0.10));
+    CHECK(landing(p).landed);
+}
+
+TEST_CASE("presets: carrier UAV (TB3 class)")
+{
+    const FixedWingParams p = presets::carrier_uav();
+    const double v = kt(max_level_speed(p, feet(20000.0), true));
+    CHECK(v > 130.0 && v < 160.0);
+    CHECK(ceiling_between(p, feet(25000.0), feet(30000.0))); // 25,000 ft service ceiling
+    CHECK(endurance(p, feet(20000.0)).hours > 23.0);         // 24+ h
+    CHECK(landing(p).landed);
+}
+
+TEST_CASE("presets: heavy UAV (Akinci class)")
+{
+    const FixedWingParams p = presets::heavy_uav();
+    CHECK(within(max_level_speed(p, 0.0, true), knots(195.0), 0.02));
+    CHECK(within(max_level_speed(p, feet(25000.0), true), knots(240.0), 0.05)); // 240 KTAS
+    FixedWingParams light = p;
+    light.mass = 5000.0;
+    CHECK(ceiling_between(light, feet(38500.0), feet(43000.0))); // 40,000 ft
+    CHECK(within(endurance(p, feet(25000.0)).hours, 24.0, 0.07));
+    CHECK(landing(p).landed);
+}
+
+TEST_CASE("presets: tactical airlifter (A400M class)")
+{
+    const FixedWingParams p = presets::tactical_airlifter();
+    CHECK(within(max_level_speed(p, 0.0, true), knots(300.0), 0.02));      // 555 km/h
+    CHECK(within(max_level_speed(p, 10000.0, false), 750.0 / 3.6, 0.04));  // 750 km/h at 10 km
+    CHECK(max_level_speed(p, p.cruise_altitude, true) >= p.cruise_speed);  // cruises at Mach 0.68
+    FixedWingParams light = p;
+    light.mass = 100000.0;
+    CHECK(ceiling_between(light, feet(38000.0), feet(44000.0))); // 40,000 ft
+    CHECK(takeoff(light).ground_roll < 980.0);                   // tactical, soft field
+    CHECK(within(landing(light, 1.0, deg2rad(4.0)).from_50ft, 770.0, 0.15));
+    CHECK(within(kt(landing(p, 0.3).approach_speed), 130.0, 0.05));
+}
+
+TEST_CASE("presets: medium airlifter (C-130J class)")
+{
+    const FixedWingParams p = presets::medium_airlifter();
+    CHECK(within(max_level_speed(p, feet(22000.0), true), knots(362.0), 0.05));
+    CHECK(ceiling_between(p, feet(27000.0), feet(33000.0))); // 28,000 ft with payload
+    CHECK(within(takeoff(p).to_50ft, 1093.0, 0.15));
+    CHECK(landing(p).landed);
+}
+
+TEST_CASE("presets: tanker (KC-135R class)")
+{
+    const FixedWingParams p = presets::tanker_jet();
+    CHECK(max_level_speed(p, feet(30000.0), true) > p.cruise_speed); // 530 mph cruise
+    FixedWingParams light = p;
+    light.mass = 80000.0;
+    CHECK(ceiling_between(light, feet(47000.0), feet(53000.0))); // 50,000 ft
+    const double range = endurance(p, feet(30000.0), p.cruise_speed).hours * 3.6 * p.cruise_speed;
+    CHECK(within(range, 17700.0, 0.05)); // ferry range 11,015 miles
+    CHECK(landing(p, 0.3).landed);
+}
+
+TEST_CASE("presets: business jet (Global 6000 class)")
+{
+    const FixedWingParams p = presets::business_jet();
+    CHECK(within(mach_at(p, feet(41000.0)), 0.89, 0.02));
+    FixedWingParams light = p;
+    light.mass = 30000.0;
+    CHECK(ceiling_between(light, feet(50000.0), feet(55000.0))); // 51,000 ft
+    // 6,000 nm with reserves: a bit more until the tanks are empty.
+    const double range = endurance(p, feet(41000.0), p.cruise_speed).hours * kt(p.cruise_speed);
+    CHECK(range > 6000.0 && range < 6900.0);
+    CHECK(takeoff(p).to_50ft < 1974.0); // field length, one engine out
+    CHECK(landing(p, 0.3).landed);
+}
+
+TEST_CASE("presets: found by preset or aircraft name")
+{
+    const auto name = [](std::string_view wanted) {
+        const auto p = presets::find(wanted);
+        return p ? std::visit([](const auto& v) { return v.name; }, *p) : std::string("-");
+    };
+    CHECK(name("F-16") == "single_engine_fighter");
+    CHECK(name("f16c") == "single_engine_fighter");
+    CHECK(name("Tactical Airlifter") == "tactical_airlifter");
+    CHECK(name("A400M") == "tactical_airlifter");
+    CHECK(name("Ak\xC4\xB1nc\xC4\xB1") == "heavy_uav");     // Turkish letters
+    CHECK(name("K\xC4\xB1z\xC4\xB1lelma") == "jet_uav");
+    CHECK(name("TCG Anadolu") == "carrier_ship");
+    CHECK(name("T129") == "attack_helicopter");
+    CHECK(name("spitfire") == "-");
+    CHECK(name("") == "-");
+    for (const std::string_view n : presets::names())
+    {
+        CHECK(name(n) == n);
+    }
+}
+
+TEST_CASE("route: climb at once, cruise, descend at the top of descent")
+{
+    for (const char* type : { "A400M", "Akinci", "airliner_jet", "F-16", "T129" })
+    {
+        const VehicleParams params = *presets::find(type);
+        const bool rotor = std::holds_alternative<RotorcraftParams>(params);
+        const double cruise = rotor ? 2000.0 : 6000.0;
+        const double speed = rotor ? 60.0 : 120.0;
+        FlightAgent a(params, airborne(1000.0, speed));
+        Route r;
+        r.vertical = VerticalProfile::ClimbCruiseDescend;
+        Waypoint w;
+        w.position = { 0.0, rotor ? 60000.0 : 250000.0, cruise };
+        r.waypoints.push_back(w);
+        w.position = { 0.0, rotor ? 100000.0 : 400000.0, 1000.0 };
+        r.waypoints.push_back(w);
+        r.on_end = EndBehavior::Loiter;
+        a.follow_route(r);
+        double reached = -1.0; // where the cruise altitude is reached
+        double descent = -1.0; // where it is left again
+        double arrival = 0.0;
+        fmtest::simulate(a, 6000.0, {}, {}, [&](const FlightState& s, double) {
+            if (reached < 0.0 && s.position.z > cruise - 50.0)
+            {
+                reached = s.position.y;
+            }
+            if (descent < 0.0 && reached > 0.0 && s.position.z < cruise - 60.0)
+            {
+                descent = s.position.y;
+            }
+            if (s.position.y < w.position.y - 1500.0)
+            {
+                arrival = s.position.z;
+            }
+        });
+        CHECK(reached > 0.0 && reached < 0.8 * r.waypoints[0].position.y); // no slow climb along the leg
+        CHECK(descent > r.waypoints[0].position.y);                        // stays high, comes down late
+        CHECK(std::abs(arrival - 1000.0) < 120.0);                         // and is down at the end
+    }
+}
+
+TEST_CASE("speed: back to the default speed after a commanded one")
+{
+    FixedWingAgent a(presets::airliner_jet(), airborne(3000.0, 150.0));
+    a.set_speed(knots(230.0));
+    a.cruise();
+    fly(a, 200.0, kUnknown);
+    CHECK(std::abs(kt(a.state().airspeed) - 230.0) < 5.0);
+    a.use_default_speed();
+    fly(a, 300.0, kUnknown);
+    FixedWingAgent b(presets::airliner_jet(), airborne(3000.0, 150.0));
+    fly(b, 300.0, kUnknown);
+    CHECK(std::abs(kt(a.state().airspeed) - kt(b.state().airspeed)) < 3.0);
+}
+
 // --- Helicopters ---------------------------------------------------------------------------
 
 TEST_CASE("presets: attack helicopter (T129 ATAK class)")
@@ -204,7 +374,7 @@ TEST_CASE("presets: helicopters turn banked, keep their speed and hold routes")
 
 TEST_CASE("presets: fixed-wing presets take off, fly a route and land")
 {
-    for (const FixedWingParams& p : { presets::single_engine_fighter(), presets::twin_engine_fighter(), presets::turboprop_trainer(), presets::jet_trainer(), presets::jet_uav(), presets::propeller_uav(), presets::twin_propeller_uav() })
+    for (const FixedWingParams& p : { presets::single_engine_fighter(), presets::twin_engine_fighter(), presets::turboprop_trainer(), presets::jet_trainer(), presets::jet_uav(), presets::propeller_uav(), presets::twin_propeller_uav(), presets::stealth_fighter(), presets::light_uav(), presets::carrier_uav(), presets::heavy_uav(), presets::tactical_airlifter(), presets::medium_airlifter(), presets::tanker_jet(), presets::business_jet() })
     {
         InitialConditions ic;
         ic.on_ground = true;

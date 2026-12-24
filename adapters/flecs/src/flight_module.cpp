@@ -1,12 +1,20 @@
 #include "fm/ecs/flight_module.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <initializer_list>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "fm/ecs/autopilot.hpp"
+#include "fm/ecs/commands.hpp"
+#include "fm/ecs/control.hpp"
+#include "fm/ecs/orders.hpp"
 
 namespace fm::ecs
 {
@@ -214,6 +222,13 @@ namespace fm::ecs
                 const Vec3 position = cfg.frame.to_enu(pose->position);
                 return LeaderState { position, estimate_velocity(follow, position, dt), pose->heading, true };
             }
+            // Any other object of the game: its own transform.
+            const TransformBinding* binding = cfg.geo ? leader.world().try_get<TransformBinding>() : nullptr;
+            if (const std::optional<GeoPose> game = binding && binding->read ? binding->read(leader) : std::nullopt)
+            {
+                const Vec3 position = cfg.geo->to_local({ game->latitude, game->longitude, game->altitude });
+                return LeaderState { position, estimate_velocity(follow, position, dt), cfg.geo->grid_heading(deg2rad(game->yaw), position), true };
+            }
             return std::nullopt;
         }
 
@@ -236,8 +251,10 @@ namespace fm::ecs
             {
                 setup(agent);
             }
+            static std::atomic<std::uint32_t> generations { 0 };
             FlightController fc;
             fc.agent.emplace(std::move(agent));
+            fc.generation = ++generations;
             FlightPose pose;
             GeoPose geo_pose;
             publish(frame(e.world()), proj ? &*proj : nullptr, fc, pose, &geo_pose);
@@ -496,6 +513,23 @@ namespace fm::ecs
             }
         }
 
+        // Creates the entities of the module's systems. Systems of a phase run in the order of
+        // their ids; after an unload() new entities get the ids of deleted ones in any order.
+        void reserve_systems(flecs::world& world, std::initializer_list<const char*> names)
+        {
+            std::vector<flecs::entity> systems;
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                systems.push_back(world.entity());
+            }
+            std::sort(systems.begin(), systems.end(), [](flecs::entity a, flecs::entity b) { return a.id() < b.id(); });
+            auto next = systems.begin();
+            for (const char* name : names)
+            {
+                (next++)->set_name(name);
+            }
+        }
+
         template <typename... T>
         void reset_cached_ids()
         {
@@ -519,6 +553,7 @@ namespace fm::ecs
         world.component<GeoPose>();
         world.component<FollowLeader>();
         world.component<TransformLink>();
+        world.component<TransformBinding>();
         world.component<FlightSettings>();
         world.component<Paused>();
         world.component<FlightSequence>();
@@ -531,6 +566,14 @@ namespace fm::ecs
         {
             world.set<FlightSettings>({});
         }
+
+        // In the order in which they run; world.system(name) finds them.
+        reserve_systems(world, { "ControlSystem", "AutopilotSystem", "OrderSystem", "FlightSequenceSystem", "FollowSystem", "TrafficSystem", "FlightSystem" });
+        detail::register_autopilot(world);
+        detail::register_entities(world);
+        detail::register_orders(world);
+        detail::register_control(world);
+        detail::register_commands(world);
 
         // Commands other entities (the flight members), so it must stay single threaded.
         world.system<FlightSequence>("FlightSequenceSystem")
@@ -821,7 +864,7 @@ namespace fm::ecs
             module.destruct();
         }
         // This binary may stay loaded and call load() again: forget the cached ids.
-        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, FlightSettings, Paused, FlightSequence>();
+        reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, TransformBinding, FlightSettings, Paused, FlightSequence, OrderBook, Autopilot, ControlHub, CallSigns, CommandBook>();
     }
 
     flecs::entity module_entity(const flecs::world& world)
@@ -1195,6 +1238,180 @@ namespace fm::ecs
     bool flight_sequence_active(flecs::entity leader)
     {
         return leader.is_alive() && leader.has<FlightSequence>();
+    }
+
+    // --- Game transform binding -------------------------------------------------------------
+
+    namespace
+    {
+        // The six doubles of a GeoTransformLayout component.
+        struct TransformValues
+        {
+            double latitude, longitude, altitude, roll, pitch, yaw;
+        };
+
+        GeoPose read_transform(const void* component)
+        {
+            TransformValues v;
+            std::memcpy(&v, component, sizeof v);
+            return { v.latitude, v.longitude, v.altitude, v.roll, v.pitch, v.yaw };
+        }
+
+        void write_transform(void* component, const GeoPose& pose)
+        {
+            const TransformValues v { pose.latitude, pose.longitude, pose.altitude, pose.roll, pose.pitch, pose.yaw };
+            std::memcpy(component, &v, sizeof v);
+        }
+
+        bool has_transform_layout(const flecs::world& world, flecs::entity component)
+        {
+            const ecs_type_info_t* type = component && component.is_alive() ? ecs_get_type_info(world, component) : nullptr;
+            if (type && type->size >= static_cast<ecs_size_t>(sizeof(TransformValues)) && type->alignment >= static_cast<ecs_size_t>(alignof(double)))
+            {
+                return true;
+            }
+            std::fprintf(stderr, "fm::ecs: '%s' is no component that starts with six doubles, transform not bound\n", component ? component.path().c_str() : "(none)");
+            return false;
+        }
+    } // namespace
+
+    namespace detail
+    {
+        void transform_in(const GeoPose& game, GeoPose& pose, TransformLink& link)
+        {
+            link.moved = geo_moved(game, link.written);
+            if (!link.moved)
+            {
+                return;
+            }
+            pose.latitude = game.latitude;
+            pose.longitude = game.longitude;
+            pose.altitude = game.altitude;
+            pose.yaw = game.yaw;
+            link.written = game; // taken over
+        }
+
+        bool transform_out(flecs::entity e, const GeoPose& game, const GeoPose& pose, TransformLink* link)
+        {
+            if (!link)
+            {
+                e.set<TransformLink>({ pose });
+                return true;
+            }
+            // Moved by the game during this frame: left for GeoTransformIn.
+            if (geo_moved(game, link->written))
+            {
+                return false;
+            }
+            link->written = pose;
+            return true;
+        }
+
+        void remove_transform_binding(flecs::world& world)
+        {
+            const flecs::entity module = module_entity(world);
+            for (const char* name : { "GeoTransformIn", "GeoTransformOut" })
+            {
+                if (flecs::entity system = module ? module.lookup(name) : flecs::entity())
+                {
+                    system.destruct();
+                }
+            }
+            if (module && world.has<TransformBinding>())
+            {
+                world.remove<TransformBinding>();
+            }
+        }
+
+        std::optional<LeaderState> leader_state(const flecs::world& world, FollowLeader& track, double dt)
+        {
+            return ecs::leader_state(config_of(world), track, dt);
+        }
+
+        flecs::entity connect_world(flecs::world& world, double latitude, double longitude, bool& loaded)
+        {
+            // With a private copy of Flecs in this binary every call would crash.
+            if (ecs_os_api.malloc_ == nullptr || ecs_os_api.strdup_ == nullptr)
+            {
+                std::fprintf(stderr, "fm::ecs::connect: linked against a different Flecs than the host, not connected\n");
+                return {};
+            }
+            loaded = !module_entity(world);
+            const flecs::entity module = load(world);
+            if (!geo(world))
+            {
+                set_geo_origin(world, latitude, longitude);
+            }
+            if (!geo(world))
+            {
+                if (loaded)
+                {
+                    unload(world);
+                }
+                return {};
+            }
+            return module;
+        }
+    } // namespace detail
+
+    bool bind_geo_transform(flecs::world& world, flecs::entity transform)
+    {
+        if (!has_transform_layout(world, transform))
+        {
+            return false;
+        }
+        detail::remove_transform_binding(world);
+        const flecs::entity_t id = transform.id();
+        const flecs::entity previous_scope = world.set_scope(module_entity(world));
+        world.system<GeoPose, TransformLink>("GeoTransformIn")
+            .kind(flecs::PreUpdate)
+            .with<FlightController>()
+            .with(id)
+            .in()
+            .each([id](flecs::entity e, GeoPose& pose, TransformLink& link) {
+                if (const void* t = e.try_get(id))
+                {
+                    detail::transform_in(read_transform(t), pose, link);
+                }
+            });
+        world.system<const GeoPose, TransformLink*>("GeoTransformOut")
+            .kind(flecs::PostUpdate)
+            .with<FlightController>()
+            .with(id)
+            .inout()
+            .each([id](flecs::entity e, const GeoPose& pose, TransformLink* link) {
+                void* t = e.try_get_mut(id);
+                if (t && detail::transform_out(e, read_transform(t), pose, link))
+                {
+                    write_transform(t, pose);
+                }
+            });
+        world.set_scope(previous_scope);
+        world.set<TransformBinding>({ [id](flecs::entity e) {
+                                         const void* t = e.try_get(id);
+                                         return t ? std::optional<GeoPose>(read_transform(t)) : std::nullopt;
+                                     },
+                                      [id](flecs::entity e, const GeoPose& pose) {
+                                          write_transform(e.ensure(id), pose);
+                                          e.modified(id);
+                                      },
+                                      id });
+        return true;
+    }
+
+    flecs::entity connect(flecs::world& world, double latitude, double longitude, flecs::entity transform)
+    {
+        bool loaded = false;
+        const flecs::entity module = detail::connect_world(world, latitude, longitude, loaded);
+        if (module && !bind_geo_transform(world, transform))
+        {
+            if (loaded)
+            {
+                unload(world);
+            }
+            return {};
+        }
+        return module;
     }
 
 } // namespace fm::ecs

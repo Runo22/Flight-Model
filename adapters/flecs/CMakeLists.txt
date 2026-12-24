@@ -3,12 +3,14 @@
 # copy inside the plugin crashes on the first allocation (ecs_os_strdup).
 #
 #   FM_FLECS_TARGET  target to link, e.g. the host's flecs::flecs or an IMPORTED target for a
-#                    prebuilt flecs.dll. Empty = automatic (see below).
+#                    prebuilt flecs.dll. Empty = automatic: a target called flecs_library, else
+#                    flecs::flecs / flecs::flecs_static, else an installed package, else fetched
+#                    (standalone builds only).
 #   FM_FLECS_SHARED  when Flecs is fetched: build and link it as a shared library.
 set(FM_FLECS_TARGET "" CACHE STRING "Flecs target to link (must be the host's Flecs). Empty = auto")
-# Header that brings in Flecs, for projects with their own wrapper, e.g. <flecs_includer.h>.
-# Empty = <flecs.h>.
-set(FM_FLECS_HEADER "" CACHE STRING "Header that includes Flecs, e.g. <flecs_includer.h>. Empty = <flecs.h>")
+# Header that brings in Flecs, for projects with their own wrapper. Empty = <flecs_includer.h>
+# when it is on the include path (e.g. an include directory of the Flecs target), else <flecs.h>.
+set(FM_FLECS_HEADER "" CACHE STRING "Header that includes Flecs, e.g. <my_flecs.h>. Empty = <flecs_includer.h> if found, else <flecs.h>")
 option(FM_FLECS_SHARED "Fetch and link Flecs as a shared library (for plugin DLLs)" OFF)
 
 if(FM_FLECS_TARGET)
@@ -16,6 +18,9 @@ if(FM_FLECS_TARGET)
     message(FATAL_ERROR "FM_FLECS_TARGET '${FM_FLECS_TARGET}' is not a target")
   endif()
   set(FM_FLECS_LINK ${FM_FLECS_TARGET})
+elseif(TARGET flecs_library)
+  set(FM_FLECS_LINK flecs_library)
+  message(STATUS "flight_model_flecs links flecs_library")
 else()
   if(NOT TARGET flecs::flecs_static AND NOT TARGET flecs::flecs)
     find_package(flecs CONFIG QUIET)
@@ -24,9 +29,11 @@ else()
   if(NOT TARGET flecs::flecs_static AND NOT TARGET flecs::flecs)
     if(NOT FM_FETCH_FLECS)
       message(FATAL_ERROR
-        "flight_model_flecs: no Flecs target found. Set FM_FLECS_TARGET to the Flecs target "
-        "your project already links (e.g. set(FM_FLECS_TARGET flecs_library CACHE STRING \"\" "
-        "FORCE) before add_subdirectory). A private copy of Flecs inside a plugin crashes.")
+        "flight_model_flecs: no Flecs target found. Add this directory after the target of the "
+        "Flecs your project links: flecs_library, flecs::flecs and flecs::flecs_static are found "
+        "by themselves, another name goes into FM_FLECS_TARGET (e.g. set(FM_FLECS_TARGET my_flecs "
+        "CACHE STRING \"\" FORCE) before add_subdirectory). A private copy of Flecs inside a "
+        "plugin crashes.")
     endif()
     include(FetchContent)
     set(FLECS_SHARED ${FM_FLECS_SHARED} CACHE BOOL "" FORCE)
@@ -52,7 +59,8 @@ else()
   endif()
 endif()
 
-add_library(flight_model_flecs src/flight_module.cpp)
+add_library(flight_model_flecs src/autopilot.cpp src/catalogue.cpp src/commands.cpp src/control.cpp src/entities.cpp
+  src/flight_module.cpp src/orders.cpp src/runways.cpp)
 add_library(fm::flecs ALIAS flight_model_flecs)
 target_include_directories(flight_model_flecs PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

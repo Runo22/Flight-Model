@@ -70,6 +70,10 @@ namespace fm
     {
         Linear,    // altitude changes linearly along each leg (trajectory-like)
         Immediate, // climb/descend to the next waypoint altitude as soon as the leg starts
+        // How aircraft are flown: climb at once at the vehicle's climb performance, cruise, and
+        // descend as late as the waypoint altitudes ahead allow (top of descent) at
+        // Route::descent_angle.
+        ClimbCruiseDescend,
     };
 
     struct Route
@@ -78,8 +82,11 @@ namespace fm
         bool loop = false;
         EndBehavior on_end = EndBehavior::ContinueStraight;
         VerticalProfile vertical = VerticalProfile::Linear;
+        // rad, VerticalProfile::ClimbCruiseDescend. 0 = 3 deg, less for aircraft that glide too
+        // well to come down at it (long-winged UAVs).
+        double descent_angle = 0.0;
         double loiter_radius = 0.0;   // m, 0 = derived from turn performance
-        std::optional<Runway> runway; // fixed-wing landing runway for EndBehavior::Land
+        std::optional<Runway> runway; // landing runway for EndBehavior::Land (helicopters: its elevation)
     };
 
     struct GoToOptions

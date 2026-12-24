@@ -26,6 +26,10 @@ namespace fm
         // height above it that is too high (descend in an orbit of this many turn radii first).
         constexpr double kApproachDescentAngle = deg2rad(2.5);
         constexpr double kHighApproachMargin = 20.0; // m
+        // Descent from cruise (VerticalProfile::ClimbCruiseDescend).
+        constexpr double kDescentDragShare = 0.75;
+        constexpr double kMinDescentAngle = deg2rad(1.5);
+        constexpr double kMaxDescentAngle = deg2rad(3.0);
         constexpr double kHighOrbitFactor = 1.5;
         // Slowing to the approach speed on final: planned deceleration, and at least this share of
         // the final approach fix distance before the fix.
@@ -157,6 +161,7 @@ namespace fm
         if (on_ground_)
         {
             runway_elevation_ = ic.position.z;
+            runway_elevation_at_ = position_.xy();
             position_.z = ic.position.z + p_.gear_height;
             tas_ = std::max(0.0, ic.speed);
             throttle_ = p_.engine.idle_throttle;
@@ -214,6 +219,12 @@ namespace fm
         speed_target_ = true_airspeed(speed, ref, isa(position_.z, temperature_offset_));
     }
 
+    void FixedWingAgent::use_default_speed()
+    {
+        speed_commanded_ = false;
+        speed_target_ = default_speed(isa(position_.z, temperature_offset_));
+    }
+
     void FixedWingAgent::set_fuel(double fuel)
     {
         if (!fuel_modelled() || !std::isfinite(fuel))
@@ -259,6 +270,10 @@ namespace fm
             plan.then = std::move(route);
             takeoff(plan);
             return;
+        }
+        if (route.vertical == VerticalProfile::ClimbCruiseDescend && !(route.descent_angle > 0.0))
+        {
+            route.descent_angle = default_descent_angle();
         }
         route_.start(std::move(route), position_, resolved_altitude_target_);
         direct_to_ = true; // the first leg starts where the aircraft is: straight to its waypoint
@@ -429,6 +444,7 @@ namespace fm
         runway_ = runway;
         runway_.heading = wrap_2pi(runway.heading);
         runway_elevation_ = runway.start.z;
+        runway_elevation_at_ = runway.start.xy();
         landing_ = options;
         landing_stage_ = LandingStage::Positioning;
         phase_ = FlightPhase::Approach;
@@ -638,6 +654,10 @@ namespace fm
             const Relocation r = *relocation_;
             relocation_.reset();
             settle_relocation(r);
+        }
+        if (on_ground_)
+        {
+            runway_elevation_at_ = position_.xy();
         }
         // CAS and Mach targets (and the default speeds): the true airspeed for the altitude
         // reached one speed time constant ahead, so the speed keeps up while climbing or
@@ -934,7 +954,7 @@ namespace fm
         if (lp.remaining() > 1.0)
         {
             const Vec2 to_target = (route_.leg_end() - pos).normalized();
-            cmd.vertical_speed_ff = route_.profile_gradient(terrain_, lookahead, resolved_altitude_target_) * std::max(dot(vg, to_target), 0.0);
+            cmd.vertical_speed_ff = route_.profile_gradient(lp, terrain_, lookahead, resolved_altitude_target_) * std::max(dot(vg, to_target), 0.0);
         }
     }
 
@@ -1945,14 +1965,8 @@ namespace fm
         out_.load_factor = load_factor_;
         out_.throttle = throttle_;
         out_.mach = tas_ / atm.speed_of_sound;
-        if (terrain_.valid())
-        {
-            out_.height_above_terrain = position_.z - terrain_.current();
-        }
-        else
-        {
-            out_.height_above_terrain = runway_elevation_ > kNoGround ? position_.z - runway_elevation_ : kUnknown;
-        }
+        const double ground = ground_elevation();
+        out_.height_above_terrain = ground > kNoGround ? position_.z - ground : kUnknown;
         out_.on_ground = on_ground_;
         out_.avoiding_traffic = avoid_sense_ != 0;
         out_.speed_brake = speed_brake_;
@@ -2082,7 +2096,12 @@ namespace fm
 
     double FixedWingAgent::ground_elevation() const
     {
-        return terrain_.valid() ? terrain_.current() : runway_elevation_;
+        if (terrain_.valid())
+        {
+            return terrain_.current();
+        }
+        const bool known = on_ground_ || mode_ == FlightMode::Takeoff || mode_ == FlightMode::Land || (position_.xy() - runway_elevation_at_).length() < kGroundReferenceRange;
+        return known ? runway_elevation_ : kNoGround;
     }
 
     double FixedWingAgent::altitude_target_now(double lookahead) const
@@ -2299,7 +2318,10 @@ namespace fm
 
     double FixedWingAgent::rotate_speed(double density) const
     {
-        return p_.rotate_speed > 0.0 ? p_.rotate_speed : 1.08 * stall_speed(density, true);
+        // A published rotation speed is an indicated speed: faster over the ground on a high or
+        // hot airfield, like the stall speed.
+        return p_.rotate_speed > 0.0 ? p_.rotate_speed * std::sqrt(kSeaLevelDensity / density)
+                                     : 1.08 * stall_speed(density, true);
     }
 
     double FixedWingAgent::loiter_radius_default() const
@@ -2319,6 +2341,17 @@ namespace fm
             return p_.cruise_speed;
         }
         return std::min(p_.cruise_speed, true_airspeed_from_calibrated(cruise_calibrated_, atm));
+    }
+
+    double FixedWingAgent::default_descent_angle() const
+    {
+        // 3 deg, but not steeper than the aircraft comes down with the engines near idle at its
+        // cruise speed: the drag / lift ratio there, with a margin for the idle thrust.
+        const double density = isa(std::max(p_.cruise_altitude, 0.0)).density;
+        const double q = 0.5 * density * p_.cruise_speed * p_.cruise_speed;
+        const double cl = std::clamp(mass_ * kGravity / (q * p_.wing_area), 0.05, p_.cl_max);
+        const double cd = p_.cd0 + p_.induced_drag_k * cl * cl;
+        return std::clamp(kDescentDragShare * cd / cl, kMinDescentAngle, kMaxDescentAngle);
     }
 
     double FixedWingAgent::default_speed(const AtmosphereSample& atm) const

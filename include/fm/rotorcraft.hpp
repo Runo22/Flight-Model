@@ -35,6 +35,7 @@ namespace fm
         void set_speed(double speed);
         // Speed in TAS (m/s), CAS (m/s) or Mach, converted at the current altitude.
         void set_speed(double speed, SpeedRef ref);
+        void use_default_speed(); // back to the cruise speed
         // Hold the current position.
         void hover();
         void go_to(const Vec3& point, const GoToOptions& options = {});
@@ -167,6 +168,7 @@ namespace fm
         }
         double vertical_speed_to(double altitude) const;
         double ground_elevation() const;
+        bool near_ground_reference() const;
         double altitude_target_now() const;
 
         RotorcraftParams p_;
@@ -202,6 +204,7 @@ namespace fm
 
         TakeoffPlan takeoff_ {};
         double ground_reference_ = 0.0;
+        Vec2 ground_reference_at_ {}; // where that is known, see kGroundReferenceRange
 
         FormationSlot slot_ {};
         LeaderState leader_ {};
