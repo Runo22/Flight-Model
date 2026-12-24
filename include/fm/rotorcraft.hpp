@@ -168,6 +168,7 @@ namespace fm
         }
         double vertical_speed_to(double altitude) const;
         double ground_elevation() const;
+        bool near_ground_reference() const;
         double altitude_target_now() const;
 
         RotorcraftParams p_;
@@ -203,6 +204,7 @@ namespace fm
 
         TakeoffPlan takeoff_ {};
         double ground_reference_ = 0.0;
+        Vec2 ground_reference_at_ {}; // where that is known, see kGroundReferenceRange
 
         FormationSlot slot_ {};
         LeaderState leader_ {};

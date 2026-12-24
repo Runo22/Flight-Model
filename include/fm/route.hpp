@@ -86,7 +86,7 @@ namespace fm
         // well to come down at it (long-winged UAVs).
         double descent_angle = 0.0;
         double loiter_radius = 0.0;   // m, 0 = derived from turn performance
-        std::optional<Runway> runway; // fixed-wing landing runway for EndBehavior::Land
+        std::optional<Runway> runway; // landing runway for EndBehavior::Land (helicopters: its elevation)
     };
 
     struct GoToOptions

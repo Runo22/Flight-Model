@@ -246,7 +246,7 @@ namespace fm
         double loiter_radius_default() const;
         // Speed flown without a command: the cruise schedule, or the endurance speed in orbits.
         double default_speed(const AtmosphereSample& atm) const;
-        double default_descent_angle() const; // rad
+        double default_descent_angle() const;                      // rad
         double cruise_speed_at(const AtmosphereSample& atm) const; // TAS of the cruise schedule
         double loiter_calibrated_speed() const;
         // Slowest touchdown speed within touchdown_aoa (landing flaps); 0 without that limit.
@@ -355,6 +355,7 @@ namespace fm
         double flare_height_ = 0.0; // m, wheel height where the flare started (lag included)
         double flare_sink_ = 0.0;   // m/s, sink rate at the flare start
         double runway_elevation_ = 0.0;
+        Vec2 runway_elevation_at_ {}; // where that is known, see kGroundReferenceRange
 
         FormationSlot slot_ {};
         LeaderState leader_ {};

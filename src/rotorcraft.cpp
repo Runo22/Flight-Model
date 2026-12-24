@@ -49,6 +49,7 @@ namespace fm
         if (on_ground_)
         {
             ground_reference_ = ic.position.z;
+            ground_reference_at_ = position_.xy();
             position_.z = ic.position.z + p_.gear_height;
             phase_ = FlightPhase::Parked;
             mode_ = FlightMode::Hover;
@@ -238,6 +239,10 @@ namespace fm
             return false;
         }
         end_deck_operation();
+        if (!terrain_.valid() && position_.z - p_.gear_height < ground_reference_)
+        {
+            ground_reference_ = 0.0; // lower than the ground last known, so that is not here
+        }
         mode_ = FlightMode::Land;
         phase_ = FlightPhase::Landing;
         route_.clear();
@@ -251,10 +256,19 @@ namespace fm
         {
             return false;
         }
-        GoToOptions options;
-        options.altitude_ref = AltitudeRef::Keep;
-        options.on_arrival = EndBehavior::Land;
-        go_to(runway.start, options);
+        Route r;
+        Waypoint wp;
+        wp.position = runway.start;
+        wp.altitude_ref = AltitudeRef::Keep;
+        wp.fly_over = true;
+        r.waypoints.push_back(wp);
+        r.on_end = EndBehavior::Land;
+        r.runway = runway;
+        follow_route(std::move(r));
+        if (mode_ == FlightMode::Route)
+        {
+            mode_ = FlightMode::GoTo;
+        }
         return true;
     }
 
@@ -390,6 +404,10 @@ namespace fm
             const Relocation r = *relocation_;
             relocation_.reset();
             settle_relocation(r);
+        }
+        if (on_ground_)
+        {
+            ground_reference_at_ = position_.xy();
         }
 
         if (helicopter())
@@ -862,6 +880,7 @@ namespace fm
         const bool agl = last.altitude_ref == AltitudeRef::AboveTerrain;
         const double radius = route_.route().loiter_radius;
         const Vec2 leg = route_.leg_end() - route_.leg_start();
+        const std::optional<Runway> runway = route_.route().runway;
         route_.clear();
         altitude_ref_ = agl ? AltitudeRef::AboveTerrain : AltitudeRef::Absolute;
         altitude_target_ = agl ? last.position.z : last_altitude;
@@ -893,6 +912,10 @@ namespace fm
             mode_ = FlightMode::Land;
             phase_ = FlightPhase::Landing;
             hold_point_ = last.position.xy();
+            if (runway)
+            {
+                ground_reference_ = runway->start.z;
+            }
             break;
         }
     }
@@ -1099,7 +1122,7 @@ namespace fm
         }
         else
         {
-            out_.height_above_terrain = ground_reference_ > kNoGround ? position_.z - ground_reference_ : kUnknown;
+            out_.height_above_terrain = ground_reference_ > kNoGround && near_ground_reference() ? position_.z - ground_reference_ : kUnknown;
         }
         out_.on_ground = on_ground_;
         out_.speed_brake = false;
@@ -1134,7 +1157,13 @@ namespace fm
         {
             return deck_altitude_;
         }
-        return terrain_.valid() ? terrain_.current() : ground_reference_;
+        return terrain_.valid() ? terrain_.current() : near_ground_reference() ? ground_reference_
+                                                                               : kNoGround;
+    }
+
+    bool RotorcraftAgent::near_ground_reference() const
+    {
+        return on_ground_ || mode_ == FlightMode::Takeoff || mode_ == FlightMode::Land || (position_.xy() - ground_reference_at_).length() < kGroundReferenceRange;
     }
 
     double RotorcraftAgent::lateral_acceleration_max() const

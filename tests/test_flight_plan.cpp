@@ -160,3 +160,42 @@ TEST_CASE("flight plan: takeoff from anywhere on the airfield uses the runway ah
         }
     }
 }
+
+TEST_CASE("flight plan: without terrain input, a landing far below the airfield of the takeoff")
+{
+    // From a plateau to the coast 60 km away; the host never tells the height of the ground.
+    const Runway runway { { 30.0e3, 52.0e3, 10.0 }, deg2rad(60.0) };
+    const auto fly = [&](FlightAgent a) {
+        TakeoffPlan plan;
+        plan.then = arrival_route(a, runway);
+        CHECK(a.takeoff(plan));
+        bool contact = false;
+        fmtest::simulate(a, 2400.0, {}, {}, [&](const FlightState& s, double) { contact = contact || s.phase == FlightPhase::TerrainContact; });
+        CHECK(!contact);
+        CHECK(a.state().phase == FlightPhase::Landed);
+        CHECK_NEAR(a.state().position.z, 10.0, 5.0);
+        CHECK((a.state().position - runway.start).xy().length() < 2500.0);
+    };
+    const InitialConditions parked { { 0.0, 0.0, 950.0 }, 0.0, 0.0, true };
+    fly(FlightAgent(presets::jet_trainer(), parked));
+    fly(FlightAgent(presets::attack_helicopter(), parked));
+
+    // Near the takeoff the ground is still known, far away it is not.
+    FlightAgent a(presets::jet_trainer(), parked);
+    CHECK(a.takeoff());
+    fmtest::simulate(a, 60.0);
+    CHECK(a.state().height_above_terrain > 100.0);
+    fmtest::simulate(a, 300.0);
+    CHECK(std::isnan(a.state().height_above_terrain));
+
+    // A flat world without terrain input: lands at the height it took off from.
+    FlightAgent drone(presets::attack_helicopter(), { { 0.0, 0.0, 0.0 }, 0.0, 0.0, true });
+    CHECK(drone.takeoff());
+    fmtest::simulate(drone, 60.0);
+    drone.go_to({ 0.0, 20.0e3, 300.0 });
+    fmtest::simulate(drone, 500.0);
+    CHECK(drone.land());
+    fmtest::simulate(drone, 200.0);
+    CHECK(drone.state().phase == FlightPhase::Landed);
+    CHECK_NEAR(drone.state().position.z, 0.0, 5.0);
+}

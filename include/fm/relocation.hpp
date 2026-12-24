@@ -22,6 +22,9 @@ namespace fm
     inline constexpr double kRelocateLiftOffHeight = 5.0; // m
     // An airborne vehicle placed below the ground is lifted this far above it.
     inline constexpr double kRelocateGroundClearance = 2.0; // m
+    // Without terrain input the ground last stood on (or the runway to land on) is assumed this
+    // far around it. Beyond, the ground is unknown: the next airfield may lie much lower.
+    inline constexpr double kGroundReferenceRange = 10.0e3; // m
 
     struct Relocation
     {
