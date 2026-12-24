@@ -173,6 +173,22 @@ namespace fm::ecs
             fc.agent->relocate(f.to_enu(pose.position), heading);
         }
 
+        // The same entity on the real world, for keeping in a component. Since Flecs 4.2 a
+        // handle from a system's iterator is bound to its stage, which only queues commands.
+        flecs::entity world_handle(flecs::entity e)
+        {
+            return e ? flecs::entity(e.world().get_world().c_ptr(), e.id()) : e;
+        }
+
+        // `e` on the world or stage `self` is bound to; in a system `self` is an entity of its
+        // iterator. A system must queue its changes to other entities: since Flecs 4.2 a change
+        // through a handle on the real world (one kept in a component) is applied at once, which
+        // the readonly world refuses. Flecs 4.1 queued both.
+        flecs::entity on_stage_of(flecs::entity self, flecs::entity e)
+        {
+            return flecs::entity(self.world().c_ptr(), e.id());
+        }
+
         // Smoothed velocity of a leader that only reports positions.
         Vec3 estimate_velocity(FollowLeader& follow, const Vec3& position, double dt)
         {
@@ -350,7 +366,7 @@ namespace fm::ecs
                 // Airborne after the takeoff: join the leader.
                 if (m > 0 && fw->mode() != FlightMode::Takeoff && !s.on_ground)
                 {
-                    follow(mem.entity, leader, mem.slot);
+                    follow(on_stage_of(leader, mem.entity), leader, mem.slot);
                     mem.done = true;
                 }
             }
@@ -384,8 +400,8 @@ namespace fm::ecs
         // Flight landing. Once the leader flies along the runway on the initial leg, the wingmen in
         // their echelon slots leave the formation for their own overhead approach at once; the
         // others are moved to the end of the landing order and start when the aircraft before them
-        // has broken.
-        void step_landing(FlightSequence& seq)
+        // has broken. `self` is the sequence's entity in the running system.
+        void step_landing(flecs::entity self, FlightSequence& seq)
         {
             using Stage = FixedWingAgent::LandingStage;
             const auto past_break = [](const FixedWingAgent* fw) {
@@ -416,7 +432,7 @@ namespace fm::ecs
                 {
                     if (mem.in_transit && slot_error(mem, mem.transit).x < seq.land.echelon_spacing)
                     {
-                        follow(mem.entity, leader, mem.slot);
+                        follow(on_stage_of(self, mem.entity), leader, mem.slot);
                         mem.in_transit = false;
                     }
                 }
@@ -476,7 +492,7 @@ namespace fm::ecs
                     assign_landing(seq, m, mem);
                     if (in_position(mem))
                     {
-                        stop_following(mem.entity);
+                        stop_following(on_stage_of(self, mem.entity));
                         mem.started = agent(mem.entity)->land(mem.runway, mem.landing);
                         mem.done = !mem.started;
                     }
@@ -504,7 +520,7 @@ namespace fm::ecs
                     {
                         continue;
                     }
-                    stop_following(mem.entity);
+                    stop_following(on_stage_of(self, mem.entity));
                     mem.started = agent(mem.entity)->land(mem.runway, mem.landing);
                     mem.done = !mem.started;
                     continue;
@@ -596,7 +612,7 @@ namespace fm::ecs
                         seq.clock += dt;
                         if (seq.landing)
                         {
-                            step_landing(seq);
+                            step_landing(it.entity(i), seq);
                         }
                         else
                         {
@@ -867,6 +883,28 @@ namespace fm::ecs
         reset_cached_ids<FlightModule, FrameConfig, FlightController, TerrainHeight, HeightAboveGround, Wind, TrackedPose, TrackedGeoPose, FlightPose, GeoPose, FollowLeader, TransformLink, TransformBinding, FlightSettings, Paused, FlightSequence, OrderBook, Autopilot, ControlHub, CallSigns, CommandBook>();
     }
 
+    namespace
+    {
+        // A template, so that only the call the Flecs version has is compiled.
+        template <typename World>
+        bool queues(const World& world)
+        {
+            if constexpr (requires { world.is_deferred(); }) // until Flecs 4.1
+            {
+                return world.is_deferred();
+            }
+            else
+            {
+                return world.is_stage() || world.is_readonly();
+            }
+        }
+    } // namespace
+
+    bool changes_wait(const flecs::world& world)
+    {
+        return queues(world);
+    }
+
     flecs::entity module_entity(const flecs::world& world)
     {
         return world.lookup("fm::ecs::FlightModule");
@@ -1015,7 +1053,7 @@ namespace fm::ecs
             return false;
         }
         FollowLeader relation;
-        relation.leader = leader;
+        relation.leader = world_handle(leader);
         relation.slot = slot;
         if (const auto* fc = leader.try_get<FlightController>(); fc && fc->agent)
         {
@@ -1042,7 +1080,7 @@ namespace fm::ecs
             return false;
         }
         FollowLeader relation;
-        relation.leader = carrier;
+        relation.leader = world_handle(carrier);
         relation.slot = FormationSlot { spot.offset };
         if (const auto* fc = carrier.try_get<FlightController>(); fc && fc->agent)
         {
@@ -1076,7 +1114,7 @@ namespace fm::ecs
         for (std::size_t m = 0; m < all.size(); ++m)
         {
             FlightSequence::Member mem;
-            mem.entity = all[m];
+            mem.entity = world_handle(all[m]);
             mem.row = static_cast<int>(m) / per_row;
             // Staggered line-up: the leader's row furthest down the runway, sides alternating.
             const double side = (m % 2 == 0 ? -1.0 : 1.0) * options.side_offset;
@@ -1190,13 +1228,13 @@ namespace fm::ecs
         echelon.insert(echelon.end(), cross.begin(), cross.end());
         const double step = options.echelon_spacing * 0.7071; // along and across per position
         FlightSequence::Member lead_member;
-        lead_member.entity = leader;
+        lead_member.entity = world_handle(leader);
         seq.members.push_back(lead_member);
         int crossing_index = 0;
         for (std::size_t k = 0; k < echelon.size(); ++k)
         {
             FlightSequence::Member mem;
-            mem.entity = echelon[k].entity;
+            mem.entity = world_handle(echelon[k].entity);
             const int index = static_cast<int>(k);
             mem.slot = left ? formation::echelon_right(index, options.echelon_spacing)
                             : formation::echelon_left(index, options.echelon_spacing);
@@ -1216,7 +1254,7 @@ namespace fm::ecs
         for (const flecs::entity w : others)
         {
             FlightSequence::Member mem;
-            mem.entity = w;
+            mem.entity = world_handle(w);
             seq.members.push_back(mem);
         }
         for (std::size_t m = 0; m < seq.members.size(); ++m)
@@ -1229,7 +1267,8 @@ namespace fm::ecs
         for (std::size_t m = 1; m <= echelon.size(); ++m)
         {
             FlightSequence::Member& mem = seq.members[m];
-            follow(mem.entity, leader, mem.in_transit ? mem.transit : mem.slot);
+            // Through the caller's handle: queued when called from a system.
+            follow(on_stage_of(leader, mem.entity), leader, mem.in_transit ? mem.transit : mem.slot);
         }
         leader.set<FlightSequence>(std::move(seq));
         return true;

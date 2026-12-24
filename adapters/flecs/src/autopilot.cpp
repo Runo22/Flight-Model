@@ -8,6 +8,7 @@
 #include "fm/atmosphere.hpp"
 #include "fm/ecs/orders.hpp"
 #include "fm/relocation.hpp"
+#include "stage.hpp"
 
 namespace fm::ecs
 {
@@ -310,7 +311,7 @@ namespace fm::ecs
                 .with<FlightController>()
                 .write()
                 .run([](flecs::iter& it) {
-                    const flecs::world stage = it.world();
+                    const flecs::world stage = detail::stage_of(it);
                     const TransformBinding* binding = stage.try_get<TransformBinding>();
                     const GeoProjection* projection = geo(stage);
                     if (!binding || !binding->read || !projection)

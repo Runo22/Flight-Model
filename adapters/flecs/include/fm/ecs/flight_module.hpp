@@ -280,14 +280,20 @@ namespace fm::ecs
     // (removed from all entities, destructors run in this binary), the frame singleton and
     // systems created in the module scope. Entities stay alive. load() works again afterwards.
     void unload(flecs::world& world);
+    // Whether what is changed through `world` appears only later: inside a system, where Flecs
+    // queues it (or, on the real world, refuses it). Creating entities and using them at once does
+    // not work there.
+    bool changes_wait(const flecs::world& world);
     // The module entity (empty if not loaded). Create bridge systems in its scope so unload()
     // removes them too, e.g. with world.set_scope(fm::ecs::module_entity(world)).
     flecs::entity module_entity(const flecs::world& world);
 
     // --- Helpers ---------------------------------------------------------------------------
-    // attach*() are safe to call from systems (deferred mode). Their optional `setup` callback
-    // gets the new agent before it is stored, so commands can be issued right away even when
-    // the component is not visible yet. agent() and follow() need the FlightController to exist.
+    // attach*() are safe to call from systems with an entity of the system's iterator: since
+    // Flecs 4.2 only handles bound to the stage queue their changes, a kept handle on the real
+    // world applies them at once (rebind with e.stage(it); e.mut(it) in 4.1). Their optional
+    // `setup` callback gets the new agent before it is stored, so commands can be issued right
+    // away even when the component is not visible yet. agent() and follow() need the FlightController to exist.
     // Invalid coordinates (NaN, latitude beyond 90) attach nothing and print a message.
 
     using AgentSetup = std::function<void(FlightAgent&)>;

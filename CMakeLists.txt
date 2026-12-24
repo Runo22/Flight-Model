@@ -8,7 +8,7 @@ option(FM_FETCH_FLECS "Fetch Flecs when no flecs target or package is available"
        ${PROJECT_IS_TOP_LEVEL})
 option(FM_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(FM_BUILD_EXAMPLES "Build the examples" ${PROJECT_IS_TOP_LEVEL})
-set(FM_FLECS_TAG "v4.1.2" CACHE STRING "Flecs git tag fetched when FM_FETCH_FLECS is ON")
+set(FM_FLECS_TAG "v4.2.0" CACHE STRING "Flecs git tag fetched when FM_FETCH_FLECS is ON")
 
 if(NOT DEFINED CMAKE_CXX_STANDARD)
   set(CMAKE_CXX_STANDARD 23)

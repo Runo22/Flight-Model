@@ -544,7 +544,7 @@ namespace demo
     {
         std::string start(const Scenario& s)
         {
-            if (sim_world().is_deferred())
+            if (fm::ecs::changes_wait(sim_world()))
             {
                 return "[ERR] a scenario does not start inside a system";
             }

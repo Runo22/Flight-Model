@@ -9,6 +9,7 @@
 
 #include "fm/ecs/commands.hpp"
 #include "fm/presets.hpp"
+#include "stage.hpp"
 
 namespace fm::ecs
 {
@@ -458,10 +459,7 @@ namespace fm::ecs
                 .immediate()
                 .run([](flecs::iter& it) {
                     // Commands build on each other (the autopilot on, then orders).
-                    const flecs::world stage = it.world();
-                    stage.defer_suspend();
-                    carry_out_commands(stage);
-                    stage.defer_resume();
+                    detail::change_at_once(it.world(), carry_out_commands);
                     while (it.next())
                     {
                     }

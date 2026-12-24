@@ -136,7 +136,7 @@ Options:
 |---|---|---|
 | `FM_BUILD_FLECS_MODULE` | `ON` | build `fm::flecs` |
 | `FM_FLECS_TARGET` | empty | Flecs target to link; must be the Flecs the host uses. Empty = `flecs_library` when your project has a target of that name, else `flecs::flecs` / `flecs::flecs_static` |
-| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.1.2`) when no Flecs target exists; never when added with `add_subdirectory` |
+| `FM_FETCH_FLECS` | top-level only | fetch Flecs (`FM_FLECS_TAG`, default `v4.2.0`) when no Flecs target exists; never when added with `add_subdirectory` |
 | `FM_FLECS_SHARED` | `OFF` | build fetched Flecs as a shared library |
 | `FM_FLECS_HEADER` | empty | header that brings in Flecs when the project has its own wrapper; empty = `<flecs_includer.h>` when it is on the include path, else `<flecs.h>` |
 | `FM_BUILD_TESTS`, `FM_BUILD_EXAMPLES` | top-level only | |
@@ -412,7 +412,7 @@ help goto                                      also: types, runways, status, can
 The core never includes Flecs. The adapter uses a small, plain Flecs API surface and
 requires Flecs **4.1 or later** (`try_get()` / `try_get_mut()`); it does not check the
 Flecs version at runtime. The adapter and its tests have been built against Flecs
-**4.1.2 and 4.1.6**. To try another version:
+**4.1.2, 4.1.6 and 4.2.0**. To try another version:
 
 ```sh
 cmake -S . -B build -DFM_FLECS_TAG=v4.x.y
@@ -460,8 +460,12 @@ When the module lives in a plugin that the game loads and unloads:
    systems, removes the components from all entities while their destructors are still
    loaded and deletes the module entity. Entities stay alive and keep your components; the
    agents' state is gone, so re-adopt aircraft from your transform after a reload.
-4. Inside systems (deferred mode) `attach*()` is safe; give commands through its `setup`
-   callback, because the components only appear at the end of the frame.
+4. Inside systems `attach*()` is safe; give commands through its `setup` callback, because
+   the components only appear at the end of the frame. Pass the module's functions entities
+   from the system's iterator (`it.entity(i)`, the `each()` entity). Since Flecs 4.2 only
+   those are bound to the system's stage and queue their changes; a handle you kept (in a
+   component, a capture) is bound to the real world and applies changes at once, which a
+   debug Flecs stops with an assert. Rebind it with `e.stage(it)` (4.2) or `e.mut(it)` (4.1).
 5. Host code should not keep queries or cached ids of the module's components across an
    unload.
 

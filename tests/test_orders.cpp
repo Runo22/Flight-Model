@@ -155,8 +155,8 @@ TEST_CASE("orders: given inside a system, before the flight AI exists")
     flecs::entity jet = g.entity("jet", kWest.threshold, kWest.heading);
     int frame = 0;
     std::size_t seen = 0;
-    g.world.system("Commander").kind(flecs::PreUpdate).run([&](flecs::iter& it) {
-        flecs::entity e = it.world().lookup("jet");
+    // attach_geo() needs the entity of the iterator: it is on the system's stage.
+    g.world.system<const Transform>("Commander").kind(flecs::PreUpdate).each([&](flecs::entity e, const Transform&) {
         if (frame == 0)
         {
             ecs::order(e, Takeoff {});

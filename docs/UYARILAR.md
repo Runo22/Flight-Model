@@ -48,3 +48,14 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 * **Demo havaalanları (`ankara::kAirfields`) yaklaşıktır.** Örneğin Güvercinlik pisti demoda
   110°, gerçekte ~64°'dir. Demoları bozmamak için değiştirilmediler; gerçek pistler
   `add_turkish_runways()` içindedir.
+
+## Flecs 4.2
+
+* **Oyun, bu kütüphane ve rpe aynı Flecs sürümünü kullanmalı: 4.2.0.** Tek başına derlemede
+  varsayılan odur; oyunun içinde oyunun Flecs'i kullanılır. 4.1 ile de derlenir.
+* **Sistem içinde değişiklik iterator'ın varlığıyla yapılır** (`each()`'in verdiği `e`,
+  `it.entity(i)`). 4.2'de `it.world()` gerçek dünyadır: `it.world().lookup("jet")` ile bulunan
+  varlığa `attach_geo()` çağırmak debug Flecs'te assert verir, release'de sessizce bozar. Saklanan
+  bir varlığı `e.stage(it)` ile bağla. Emir vermek (`order()`, `then()`) her handle ile güvenlidir.
+* **`world.is_deferred()` 4.2'de yok.** Yerine `fm::ecs::changes_wait(world)`: bir sistemin
+  içindeyken `true` döner.

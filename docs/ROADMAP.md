@@ -39,7 +39,7 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
 - **Geodetik dünya:** WGS-84 enlem/boylam/irtifa; yatayda teğet düzlem projeksiyonu,
   dikeyde doğrudan irtifa; yaw için harita kuzeyi–gerçek kuzey düzeltmesi. Flecs'te
   `GeoPose` çıktısı, `TrackedGeoPose` girdisi, `set_geo_origin` / `attach_geo` / `to_local`.
-- **Flecs modülü:** Flecs ≥ 4.1 (düz API, `try_get`/`try_get_mut`); 4.1.2 ve 4.1.6 ile derlenip
+- **Flecs modülü:** Flecs ≥ 4.1 (düz API, `try_get`/`try_get_mut`); 4.1.2, 4.1.6 ve 4.2.0 ile derlenip
   test edildi. Çalışma anında sürüm kontrolü yapmaz (host'un sorumluluğu).
 - **Plugin DLL desteği:** `fm::ecs::load()` (örnek plugin, yanlış bağlanmış Flecs kopyasını
   giriş noktasında yakalar),
@@ -222,10 +222,17 @@ Helikopter ve drone için iniş / kalkış hazır (Faz 0). Sıradakiler:
 
 ## 5. Flecs güncelleme prosedürü
 
-1. `cmake -DFM_FLECS_TAG=vX.Y.Z` ile derle.
+1. `cmake -DFM_FLECS_TAG=vX.Y.Z` ile derle (taze bir build dizininde: `FM_FLECS_TAG` cache'te
+   kalır).
 2. Derleme hatası varsa yalnızca `adapters/flecs/` altı güncellenir (çekirdek Flecs görmez).
-3. `fm_flecs_tests` çalıştırılır.
-4. Çalışma anındaki Flecs sürüm/kopya kontrolü host'ta yapılır; modül yapmaz.
+3. Bütün `ctest` çalıştırılır, yalnızca `fm_flecs_tests` değil: release Flecs API'nin yanlış
+   kullanımını yakalamaz, `fm_resim_*` testleri ise debug Flecs'le (assert'ler açık) derlenir.
+   Ayrıca bir `Debug` build ve plugin testleri için `-DFM_FLECS_SHARED=ON` ile bir build.
+4. Flecs'in sürüm notları ve `docs/Systems.md` / `docs/Manual.md` farkı okunur: davranış
+   değişiklikleri (ör. 4.2'de dünyanın deferred modunun kalkması) her zaman `MigrationGuide.md`'de
+   yazmaz.
+5. Çalışma anındaki Flecs sürüm/kopya kontrolü host'ta yapılır; modül yapmaz. Oyun kendi
+   Flecs'ini kullanır; `FM_FLECS_TAG` yalnızca bu projenin tek başına derlenmesi içindir.
 
 ## 6. Bilinen sınırlamalar
 

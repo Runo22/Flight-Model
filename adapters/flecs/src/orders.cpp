@@ -11,6 +11,7 @@
 #include "fm/ecs/catalogue.hpp"
 #include "fm/flight_plan.hpp"
 #include "fm/names.hpp"
+#include "stage.hpp"
 
 namespace fm::ecs
 {
@@ -1237,7 +1238,7 @@ namespace fm::ecs
                 .with<FlightController>()
                 .read()
                 .run([](flecs::iter& it) {
-                    run_orders(it.world(), it.delta_time());
+                    run_orders(detail::stage_of(it), it.delta_time());
                     while (it.next())
                     {
                     }
