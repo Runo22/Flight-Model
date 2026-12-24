@@ -61,7 +61,7 @@ if(TARGET fm::flecs)
   target_compile_features(fm_resim_scenarios PRIVATE cxx_std_20)  # std::format in the stub log
   target_compile_options(fm_resim_scenarios PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${FM_WARNINGS}>)
   foreach(test anka3_tour formation_goto syria_orbit rejoin circuit waypoints flypast traffic
-               lowlevel recovery relief)
+               lowlevel recovery relief platforms)
     add_test(NAME fm_resim_${test} COMMAND fm_resim_scenarios ${test})
   endforeach()
   add_test(NAME fm_resim_restart COMMAND fm_resim_scenarios --restart)

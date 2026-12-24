@@ -268,6 +268,53 @@ namespace
         check(orbits(g["Aksungur Relief"], 39.8800, 32.4000, 2500.0, 2700.0, 500.0), "Aksungur stays on station, 300 m higher");
     }
 
+    // spawn() gives every platform type the preset of its class.
+    void platforms()
+    {
+        using resim::core::PlatformType;
+        struct Expected
+        {
+            const char* entity;
+            PlatformType type;
+            const char* preset;
+        };
+        const Expected expected[] = {
+            { "p_kaan", PlatformType::Kaan, "stealth_fighter" },
+            { "p_tb2", PlatformType::TB2, "light_uav" },
+            { "p_tb3", PlatformType::TB3, "carrier_uav" },
+            { "p_akinci", PlatformType::Akinci, "heavy_uav" },
+            { "p_a400m", PlatformType::A400M, "tactical_airlifter" },
+            { "p_c130", PlatformType::C130, "medium_airlifter" },
+            { "p_kc135r", PlatformType::KC135R, "tanker_jet" },
+            { "p_hsoj", PlatformType::Hsoj, "business_jet" },
+            { "p_hurjet", PlatformType::Hurjet, "jet_trainer" },
+            { "p_f15", PlatformType::F15, "twin_engine_fighter" },
+            { "p_f18", PlatformType::F18, "twin_engine_fighter" },
+            { "p_f22", PlatformType::F22, "twin_engine_fighter" },
+            { "p_f16", PlatformType::F16, "single_engine_fighter" },
+            { "p_hurkus", PlatformType::Hurkus, "turboprop_trainer" },
+            { "p_anka", PlatformType::Anka, "propeller_uav" },
+            { "p_aksungur", PlatformType::Aksungur, "twin_propeller_uav" },
+            { "p_anka3", PlatformType::Anka3, "jet_uav" },
+            { "p_kizilelma", PlatformType::KizilElma, "jet_uav" },
+            { "p_e7t", PlatformType::E7T, "airliner_jet" },
+        };
+        Game g;
+        for (const Expected& x : expected)
+        {
+            // Parked: the check is on the parameters, not on a flight.
+            spawn(x.entity, x.type, { ankara::kAkinci.lat, ankara::kAkinci.lon, 0.0, 0, 0, ankara::kAkinci.runway_heading }, 0.0, true);
+        }
+        g.run(1.0);
+        for (const Expected& x : expected)
+        {
+            const fm::FlightAgent* a = fm::ecs::agent(g[x.entity]);
+            const std::string preset = a && a->fixed_wing() ? a->fixed_wing()->params().name : "-";
+            const std::string what = std::string(x.entity + 2) + " flies as " + x.preset + (preset == x.preset ? "" : ", got " + preset);
+            check(preset == x.preset, what.c_str());
+        }
+    }
+
     // Running a scenario again while its last run is half done starts it clean.
     void restart()
     {
@@ -331,6 +378,7 @@ namespace
         { "lowlevel", lowlevel },
         { "recovery", recovery },
         { "relief", relief },
+        { "platforms", platforms },
         { "--restart", restart },
         { "--all", all },
     };

@@ -253,6 +253,7 @@ namespace
         case PlatformType::HurjetAmmunition:
             return fm::presets::jet_trainer();
         case PlatformType::Kaan:
+            return fm::presets::stealth_fighter();
         case PlatformType::F15:
         case PlatformType::F18:
         case PlatformType::F22:
@@ -262,22 +263,29 @@ namespace
         case PlatformType::Hurkus:
             return fm::presets::turboprop_trainer();
         case PlatformType::Anka:
-        case PlatformType::TB2:
-        case PlatformType::TB3:
             return fm::presets::propeller_uav();
+        case PlatformType::TB2:
+            return fm::presets::light_uav();
+        case PlatformType::TB3:
+            return fm::presets::carrier_uav();
         case PlatformType::Aksungur:
-        case PlatformType::Akinci:
             return fm::presets::twin_propeller_uav();
+        case PlatformType::Akinci:
+            return fm::presets::heavy_uav();
         case PlatformType::Anka3:
         case PlatformType::KizilElma:
             return fm::presets::jet_uav();
         case PlatformType::T129:
             return fm::presets::attack_helicopter();
-        case PlatformType::Hsoj: // Global6000:
-        case PlatformType::E7T:
         case PlatformType::A400M:
+            return fm::presets::tactical_airlifter();
         case PlatformType::C130:
+            return fm::presets::medium_airlifter();
         case PlatformType::KC135R:
+            return fm::presets::tanker_jet();
+        case PlatformType::Hsoj: // Global6000
+            return fm::presets::business_jet();
+        case PlatformType::E7T: // B737
             return fm::presets::airliner_jet();
         case PlatformType::TCGAnadolu:
         case PlatformType::Mugem:
