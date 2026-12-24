@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -510,6 +511,23 @@ namespace fm::ecs
             }
         }
 
+        // Creates the entities of the module's systems. Systems of a phase run in the order of
+        // their ids; after an unload() new entities get the ids of deleted ones in any order.
+        void reserve_systems(flecs::world& world, std::initializer_list<const char*> names)
+        {
+            std::vector<flecs::entity> systems;
+            for (std::size_t i = 0; i < names.size(); ++i)
+            {
+                systems.push_back(world.entity());
+            }
+            std::sort(systems.begin(), systems.end(), [](flecs::entity a, flecs::entity b) { return a.id() < b.id(); });
+            auto next = systems.begin();
+            for (const char* name : names)
+            {
+                (next++)->set_name(name);
+            }
+        }
+
         template <typename... T>
         void reset_cached_ids()
         {
@@ -547,6 +565,8 @@ namespace fm::ecs
             world.set<FlightSettings>({});
         }
 
+        // In the order in which they run; world.system(name) finds them.
+        reserve_systems(world, { "AutopilotSystem", "OrderSystem", "FlightSequenceSystem", "FollowSystem", "TrafficSystem", "FlightSystem" });
         detail::register_autopilot(world);
         detail::register_orders(world);
 

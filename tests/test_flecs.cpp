@@ -371,6 +371,44 @@ TEST_CASE("flecs: unload removes the module and load works again")
     CHECK(ecs::agent(lead) != nullptr);
 }
 
+TEST_CASE("flecs: after a reload the systems run in the same order as before")
+{
+    // The same formation flight, with the module loaded for the first time and after reloads.
+    // Flecs hands the entity ids of the deleted systems out again, in an order that depends on
+    // how many entities the host creates in between.
+    const auto fly = [](int reloads, int entities) {
+        flecs::world world;
+        for (int i = 0; i < reloads; ++i)
+        {
+            ecs::load(world);
+            ecs::unload(world);
+            for (int k = 0; k < entities; ++k)
+            {
+                world.entity();
+            }
+        }
+        ecs::load(world);
+        ecs::set_geo_origin(world, 41.0, 29.0);
+        flecs::entity lead = world.entity("lead");
+        flecs::entity wing = world.entity("wing");
+        ecs::attach_geo(lead, presets::jet_trainer(), { 41.0, 29.0, 3000.0 }, 90.0, 150.0, false);
+        ecs::attach_geo(wing, presets::jet_trainer(), { 40.995, 28.99, 3000.0 }, 90.0, 150.0, false);
+        CHECK(ecs::follow(wing, lead, formation::echelon_right(0, 60.0)));
+        ecs::agent(lead)->loiter(ecs::to_local(world, { 41.05, 29.0, 3000.0 }), 5000.0);
+        run(world, 60.0);
+        return geo_pose_of(wing);
+    };
+    const ecs::GeoPose first = fly(0, 0);
+    for (const int entities : { 0, 1, 7, 20, 33 })
+    {
+        const ecs::GeoPose again = fly(2, entities);
+        CHECK(again.latitude == first.latitude);
+        CHECK(again.longitude == first.longitude);
+        CHECK(again.altitude == first.altitude);
+        CHECK(again.roll == first.roll);
+    }
+}
+
 TEST_CASE("flecs: attach from a system with commands in the setup callback")
 {
     struct NeedsFlightAi
