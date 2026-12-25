@@ -159,6 +159,8 @@ namespace fm
         double power_required(double airspeed, double climb, double density) const;
         double ground_effect(double airspeed, double density) const; // induced power factor
         void update_power_curve(double density);
+        void update_rotor_speed(double dt);
+        double rotor_speed() const;                   // of turning rotors, share of the rated speed
         double max_climb_rate(double airspeed) const; // m/s, negative = cannot hold altitude
         void limit_by_power(Vec2& v_h, double& vz) const;
         // Position error -> velocity gain giving a critically damped stop with the velocity loop.
@@ -180,6 +182,7 @@ namespace fm
         Vec3 velocity_ {};
         Attitude attitude_ {};
         double thrust_ = 0.0;
+        EngineSpeed rotor_speed_;
         bool on_ground_ = false;
         FlightPhase phase_ = FlightPhase::Airborne;
 

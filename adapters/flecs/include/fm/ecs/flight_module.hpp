@@ -145,6 +145,11 @@ namespace fm::ecs
         double fuel = std::numeric_limits<double>::quiet_NaN(); // kg left, NaN = not modelled
         // Landing gear: 0 up, 1 down, in between while it travels (fixed gear: 1, ships: 0).
         double gear_position = 1.0;
+        // For animation and sound (0 = engines off): % of the rated speed (jets: the fan), and
+        // rev/min of the propellers or the main rotor (jets: 0). Degrees to turn in a frame:
+        // rotor_rpm * 6 * dt.
+        double engine_rpm = 0.0;
+        double rotor_rpm = 0.0;
         // Everything else (accelerations, rates, EAS, dynamic pressure ...): agent(e)->state().
         FlightMode mode = FlightMode::Cruise;
         FlightPhase phase = FlightPhase::Airborne;

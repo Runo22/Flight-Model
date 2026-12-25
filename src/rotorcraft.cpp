@@ -30,6 +30,12 @@ namespace fm
         constexpr double kDeckFloorDistance = 400.0; // m from the gate: terrain floor off (over the sea)
         constexpr double kDeckTranslateSpeed = 3.0;  // m/s relative to the deck, moving over the spot
         constexpr double kDeckAlignRadius = 1.0;     // m, over the spot
+
+        // Rotor speed (an output only): the takeoff does not wait for it.
+        constexpr double kRotorStartTime = 3.0; // s, helicopters
+        constexpr double kRotorStopTime = 30.0;
+        constexpr double kMotorStartTime = 0.3; // s, electric motors of multirotors
+        constexpr double kMotorStopTime = 1.0;
     } // namespace
 
     RotorcraftAgent::RotorcraftAgent(RotorcraftParams params, const InitialConditions& ic)
@@ -71,6 +77,7 @@ namespace fm
         }
         altitude_target_ = position_.z;
         resolved_altitude_target_ = position_.z;
+        rotor_speed_.reset(!on_ground_, rotor_speed());
         update_output(isa(position_.z), {});
     }
 
@@ -442,6 +449,7 @@ namespace fm
         if (deck_stage_ == DeckStage::OnDeck)
         {
             ride_deck(slot_ref, dt);
+            update_rotor_speed(dt);
             update_output(isa(position_.z, env.temperature_offset), env.wind);
             motion_.update(out_, dt);
             return;
@@ -458,6 +466,7 @@ namespace fm
             ref.position += ref.velocity * frame_time_;
             const Command cmd = guidance(ref);
             integrate(cmd, atm, env.wind, h);
+            update_rotor_speed(h);
             if (deck_stage_ == DeckStage::Descent && on_ground_)
             {
                 deck_stage_ = DeckStage::OnDeck;
@@ -955,6 +964,7 @@ namespace fm
                 // Placed in the air: hover there, or go on with the takeoff plan.
                 on_ground_ = false;
                 thrust_ = p_.mass * kGravity;
+                rotor_speed_.reset(true, rotor_speed());
                 velocity_ = {};
                 if (mode_ == FlightMode::Takeoff)
                 {
@@ -1099,6 +1109,19 @@ namespace fm
         }
     }
 
+    double RotorcraftAgent::rotor_speed() const
+    {
+        // Helicopters change the pitch of the blades, multirotors the speed: thrust ~ speed^2.
+        return helicopter() ? 1.0 : std::sqrt(std::clamp(thrust_ / (p_.thrust_to_weight * p_.mass * kGravity), 0.0, 1.0));
+    }
+
+    void RotorcraftAgent::update_rotor_speed(double dt)
+    {
+        const bool running = !on_ground_ || mode_ == FlightMode::Takeoff;
+        const bool large = helicopter();
+        rotor_speed_.update(running, rotor_speed(), 0.0, large ? kRotorStartTime : kMotorStartTime, large ? kRotorStopTime : kMotorStopTime, dt);
+    }
+
     void RotorcraftAgent::update_output(const AtmosphereSample& atm, const Vec3& wind)
     {
         const Vec3 v_air = velocity_ - wind;
@@ -1115,6 +1138,8 @@ namespace fm
         out_.flight_path_angle = std::atan2(velocity_.z, std::max(out_.ground_speed, 1e-6));
         out_.load_factor = thrust_ / (p_.mass * kGravity);
         out_.throttle = thrust_ / (p_.thrust_to_weight * p_.mass * kGravity);
+        out_.engine_rpm = 100.0 * rotor_speed_.value();
+        out_.rotor_rpm = p_.rotor_rpm * rotor_speed_.value();
         out_.mach = out_.airspeed / atm.speed_of_sound;
         if (terrain_.valid())
         {

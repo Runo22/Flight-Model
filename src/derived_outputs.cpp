@@ -31,6 +31,22 @@ namespace fm
         valid_ = true;
     }
 
+    void EngineSpeed::reset(bool running, double speed)
+    {
+        spin_ = running ? 1.0 : 0.0;
+        speed_ = speed;
+    }
+
+    void EngineSpeed::update(bool running, double speed, double lag_time, double start_time, double stop_time, double dt)
+    {
+        spin_ = approach(spin_, running ? 1.0 : 0.0, dt / (running ? start_time : stop_time));
+        // Off, it coasts down from the speed it had.
+        if (running)
+        {
+            speed_ = lag_time > 0.0 ? lag(speed_, speed, lag_time, dt) : speed;
+        }
+    }
+
     void set_air_data(FlightState& s, const AtmosphereSample& atm)
     {
         s.calibrated_airspeed = calibrated_airspeed(s.airspeed, atm);

@@ -40,6 +40,11 @@ namespace fm
         // specific fuel consumption at full afterburner (kg/s per N of the total thrust).
         double dry_thrust_fraction = 1.0;
         double afterburner_consumption = 0.0;
+        // Propellers: rated speed, only for FlightState::rotor_rpm (0 = unknown).
+        double propeller_rpm = 0.0; // rev/min
+        // Variable pitch with a governor: the propeller keeps its speed in flight. false = fixed
+        // pitch, its speed follows power and airspeed.
+        bool constant_speed_propeller = true;
     };
 
     struct FixedWingParams
@@ -180,6 +185,9 @@ namespace fm
         double terrain_lookahead = 4.0;        // s
         double takeoff_height = 10.0;          // m AGL
         double formation_min_separation = 3.0; // m
+        // rev/min, only for FlightState::rotor_rpm (0 = unknown): helicopters the governed speed of
+        // the main rotor, multirotors the speed at full thrust.
+        double rotor_rpm = 0.0;
 
         // --- Helicopter (all optional; the defaults keep the multirotor behaviour) -------
         // Power-limited performance from momentum theory when engine_power and

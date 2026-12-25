@@ -262,6 +262,8 @@ namespace fm
             return p_.fuel_capacity > 0.0;
         }
         double fuel_flow(double tas, const AtmosphereSample& atm) const; // kg/s at throttle_
+        bool engines_off() const;                                        // parked, or stopped after landing
+        double engine_speed() const;                                     // of running engines, share of the rated speed
         void burn_fuel(double tas, const AtmosphereSample& atm, double dt);
         Vec3 aim_point() const; // glide path touchdown aim point on the runway
 
@@ -286,9 +288,10 @@ namespace fm
         double cruise_calibrated_ = 0.0;          // m/s, CAS of the cruise speed at the cruise altitude
         double sustained_speed_ = 0.0;
         double sustained_altitude_ = -1e9;
-        double fuel_ = 0.0;                   // kg
-        double mass_ = 0.0;                   // kg, with the fuel left
-        double fuel_flow_ = 0.0;              // kg/s
+        double fuel_ = 0.0;      // kg
+        double mass_ = 0.0;      // kg, with the fuel left
+        double fuel_flow_ = 0.0; // kg/s
+        EngineSpeed engine_speed_;
         SpeedRef speed_ref_ = SpeedRef::True; // speed_target_ follows speed_command_ in this
         double speed_command_ = 0.0;
         double temperature_offset_ = 0.0; // K, last ISA deviation

@@ -67,6 +67,8 @@ namespace fm::ecs
             pose.turn_rate = rad2deg(s.turn_rate);
             pose.fuel = s.fuel;
             pose.gear_position = s.gear_position;
+            pose.engine_rpm = s.engine_rpm;
+            pose.rotor_rpm = s.rotor_rpm;
             pose.mode = agent.mode();
             pose.phase = s.phase;
             pose.on_ground = s.on_ground;

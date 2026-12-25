@@ -90,6 +90,34 @@ if (const auto params = fm::presets::find("tb2"))
 Uçağı oyun hareket ettiriyorsa ve yalnızca bırakınca uçması gerekiyorsa `attach_geo` yerine
 [otopilotu](#3-otopilot) kullan. Hazır tipler: [`PRESETS.md`](PRESETS.md).
 
+### Pervane ve rotor animasyonu
+
+`FlightPose` iki devir taşır. İkisi de yalnızca çıktıdır, uçuşu etkilemez; motor kapalıyken 0'dır.
+
+| Alan | Ne | Nerede işe yarar |
+|---|---|---|
+| `rotor_rpm` | Pervanenin ya da ana rotorun devri, dev/dk; jette 0 | Dönen parçayı çevirmek |
+| `engine_rpm` | Anma devrinin yüzdesi; jette fan (afterburner'da da 100) | Jet fanı, motor sesi |
+
+```cpp
+// Modülün kapsamında, yukarıdaki arazi sistemi gibi. game::Propeller oyunun kendi bileşeni.
+world.system<const fm::ecs::FlightPose, game::Propeller>("PervaneyiDondur")
+    .kind(flecs::PostUpdate)
+    .without<fm::ecs::Paused>()
+    .each([](flecs::iter& it, std::size_t, const fm::ecs::FlightPose& pose, game::Propeller& p) {
+        p.angle_deg = std::fmod(p.angle_deg + pose.rotor_rpm * 6.0 * it.delta_time(), 360.0);
+    });
+```
+
+* **Hızlı pervaneyi çevirmek yerine bulanık disk göster.** 60 karede 1200 dev/dk her karede 120°
+  eder: altı palli pervane duruyor gibi görünür. Geçişi `rotor_rpm` ile yap (ör. 300'ün üstünde disk).
+* **Motorun çalışmasını kalkış beklemez.** Devir sabit kanatta 5, helikopterde 3 saniyede dolar;
+  helikopter rotor tam hızına çıkmadan havalanmaya başlar.
+* **Uçağı oyun uçururken `FlightPose` yoktur** (otopilot beklemedeyken de). O sırada devri oyun verir.
+* `set_paused(world, true)` ile durdurulan dünyada devir olduğu gibi kalır; animasyonu da durdur.
+
+Devirlerin nereden geldiği ve kendi uçağın için ayarı: [`PRESETS.md`](PRESETS.md#motor-ve-rotor-devri).
+
 ### Bir karede olanlar
 
 `world.progress()` çağrısını oyun yapar. Modülün sistemleri şu sırayla çalışır:

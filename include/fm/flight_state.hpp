@@ -162,6 +162,12 @@ namespace fm
         double pitch_rate = 0.0; // rad/s, pitch angle change
         double roll_rate = 0.0;  // rad/s, roll angle change, positive = right wing down
         double throttle = 0.0;   // 0..1
+        // For animation and sound, without an effect on the flight; 0 = engines off (ships: always).
+        // % of the rated speed: jets the fan (100 with the afterburner), others propeller or rotor.
+        double engine_rpm = 0.0;
+        // rev/min of the propellers, the main rotor or a multirotor's rotors; 0 for jets and when
+        // the parameters do not give the rated speed.
+        double rotor_rpm = 0.0;
         double mach = 0.0;
         double mass = 0.0;                      // kg, now
         double fuel = kUnknown;                 // kg left (NaN = fuel not modelled)
