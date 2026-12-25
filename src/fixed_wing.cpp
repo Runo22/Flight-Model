@@ -100,6 +100,14 @@ namespace fm
         constexpr double kTaxiMaxAccel = 0.6;           // m/s^2
         constexpr double kTaxiMaxBrake = 3.0;           // m/s^2
         constexpr double kTaxiMaxThrottle = 0.6;
+
+        // Engine speed (an output only)
+        constexpr double kEngineStartTime = 5.0;           // s, short: the aircraft does not wait for it
+        constexpr double kEngineStopTime = 15.0;           // s, coasting down
+        constexpr double kFanThrustExponent = 2.5;         // thrust ~ fan speed^x (fan ~2, core ~3.5)
+        constexpr double kGovernorPower = 0.2;             // share of the power that keeps a propeller at its speed
+        constexpr double kGovernorLag = 1.0;               // s
+        constexpr double kStaticPropellerSpeed = 0.85;     // fixed pitch: full power at a standstill
         constexpr double kTaxiStopSpeed = 0.01;            // m/s
         constexpr double kTaxiStopDistance = 1.5;          // m short of the end: arrived
         constexpr double kGroundLateralAccel = 3.0;        // m/s^2, steering limit at speed
@@ -176,6 +184,7 @@ namespace fm
         }
         altitude_target_ = position_.z;
         resolved_altitude_target_ = position_.z;
+        engine_speed_.reset(!on_ground_, engine_speed());
         update_output(atm, {});
     }
 
@@ -724,6 +733,9 @@ namespace fm
             const Control c = autopilot(cmd, atm);
             integrate(c, atm, env.wind, h);
             burn_fuel(tas_, atm, h);
+            const bool running = !engines_off() && !(fuel_modelled() && fuel_ <= 0.0);
+            const bool governed = p_.engine.type == EngineType::Propeller && p_.engine.constant_speed_propeller;
+            engine_speed_.update(running, engine_speed(), governed ? kGovernorLag : 0.0, kEngineStartTime, kEngineStopTime, h);
             // The gear travels to the selected position.
             const double gear_target = gear_down_ ? 1.0 : 0.0;
             gear_position_ = p_.gear_transit_time > 0.0
@@ -1964,6 +1976,8 @@ namespace fm
         set_air_angles(out_, air, false);
         out_.load_factor = load_factor_;
         out_.throttle = throttle_;
+        out_.engine_rpm = 100.0 * engine_speed_.value();
+        out_.rotor_rpm = p_.engine.type == EngineType::Propeller ? p_.engine.propeller_rpm * engine_speed_.value() : 0.0;
         out_.mach = tas_ / atm.speed_of_sound;
         const double ground = ground_elevation();
         out_.height_above_terrain = ground > kNoGround ? position_.z - ground : kUnknown;
@@ -2034,6 +2048,7 @@ namespace fm
         gear_down_ = !p_.retractable_gear;
         gear_position_ = gear_down_ ? 1.0 : 0.0;
         trim_level(isa(position_.z));
+        engine_speed_.reset(true, engine_speed());
         phase_ = FlightPhase::Airborne;
         if (mode_ == FlightMode::Takeoff)
         {
@@ -2220,11 +2235,33 @@ namespace fm
         return dry_flow + share * (e.afterburner_consumption * full - dry_flow);
     }
 
+    bool FixedWingAgent::engines_off() const
+    {
+        return on_ground_ && (phase_ == FlightPhase::Parked || phase_ == FlightPhase::Landed || phase_ == FlightPhase::TerrainContact);
+    }
+
+    double FixedWingAgent::engine_speed() const
+    {
+        const EngineParams& e = p_.engine;
+        if (e.type == EngineType::Jet)
+        {
+            // The afterburner adds thrust at full speed.
+            return std::pow(std::clamp(throttle_ / std::max(e.dry_thrust_fraction, 1e-6), 0.0, 1.0), 1.0 / kFanThrustExponent);
+        }
+        // The power a propeller takes at a given pitch grows with the cube of its speed.
+        if (e.constant_speed_propeller)
+        {
+            // In flight the governor holds the speed; on the ground, below some power, the
+            // blades are at their finest pitch and it drops.
+            return on_ground_ ? std::min(std::cbrt(throttle_ / kGovernorPower), 1.0) : 1.0;
+        }
+        const double advance = std::min(tas_ / std::max(p_.max_speed, 1.0), 1.0);
+        return std::cbrt(throttle_) * (kStaticPropellerSpeed + (1.0 - kStaticPropellerSpeed) * advance);
+    }
+
     void FixedWingAgent::burn_fuel(double tas, const AtmosphereSample& atm, double dt)
     {
-        // Parked or stopped after landing: engines off.
-        const bool engines_off = on_ground_ && (phase_ == FlightPhase::Parked || phase_ == FlightPhase::Landed || phase_ == FlightPhase::TerrainContact);
-        fuel_flow_ = engines_off ? 0.0 : fuel_flow(tas, atm);
+        fuel_flow_ = engines_off() ? 0.0 : fuel_flow(tas, atm);
         if (fuel_flow_ > 0.0)
         {
             set_fuel(fuel_ - fuel_flow_ * dt);

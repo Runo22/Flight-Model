@@ -25,6 +25,26 @@ namespace fm
         Attitude attitude_ {};
     };
 
+    // Speed of the engines, propellers or rotors, as a share of the rated speed. An output; only
+    // the takeoff of a helicopter waits for it.
+    class EngineSpeed
+    {
+    public:
+        // Running at `speed` or standing still, without starting or coasting down.
+        void reset(bool running, double speed);
+        // `speed`: where the engine settles when it runs, reached with the time constant `lag` (s).
+        // From standstill to full speed in `start_time` s, back in `stop_time` s.
+        void update(bool running, double speed, double lag, double start_time, double stop_time, double dt);
+        double value() const
+        {
+            return spin_ * speed_;
+        }
+
+    private:
+        double spin_ = 0.0; // 0 off .. 1 started
+        double speed_ = 0.0;
+    };
+
     // Calibrated / equivalent airspeed and dynamic pressure from s.airspeed.
     void set_air_data(FlightState& s, const AtmosphereSample& atm);
     // Sideslip (and the angle of attack when `with_alpha`) from the air-relative velocity and

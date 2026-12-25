@@ -70,6 +70,8 @@ dinamik → 6-DOF) diğerlerine dokunmadan değiştirilebilir.
   - Açılar: hücum açısı, yan kayma.
   - İniş takımı: kol konumu (`gear_down`) ve 0-1 arası pozisyon (`gear_position`,
     `gear_transit_time` saniyede hareket eder); Flecs `FlightPose` ve CSV izinde de var.
+  - Motor / pervane / rotor devri (`engine_rpm`, `rotor_rpm`): animasyon ve ses için; helikopter
+    kalkmak için rotorunu bekler, başka etkisi yoktur.
   - Hız komutları TAS, CAS ya da Mach olarak verilebilir.
 - **Yakıt ve kütle (sabit kanat):** TSFC / BSFC ile tüketim (afterburner ayrı), hafifleyen
   kütle, yakıt bitince motor durması ve en iyi süzülme hızında süzülme, ikmal (`set_fuel`).

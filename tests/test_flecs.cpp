@@ -53,6 +53,42 @@ TEST_CASE("flecs: attached aircraft flies and publishes its pose in world space"
     CHECK(pose.mode == FlightMode::Cruise);
 }
 
+namespace
+{
+    // A component of the game, as in docs/KILAVUZ.md.
+    struct Propeller
+    {
+        double angle_deg = 0.0;
+    };
+} // namespace
+
+TEST_CASE("flecs: a propeller turned by the rpm of the pose")
+{
+    flecs::world world = make_world(WorldFrame::unity());
+    const flecs::entity previous = world.set_scope(ecs::module_entity(world));
+    world.system<const ecs::FlightPose, Propeller>("TurnPropeller").kind(flecs::PostUpdate).without<ecs::Paused>().each([](flecs::iter& it, std::size_t, const ecs::FlightPose& pose, Propeller& p) {
+        p.angle_deg = std::fmod(p.angle_deg + pose.rotor_rpm * 6.0 * it.delta_time(), 360.0);
+    });
+    world.set_scope(previous);
+    flecs::entity plane = world.entity("plane").add<Propeller>();
+    const FixedWingParams params = presets::turboprop_trainer();
+    ecs::attach_at(plane, params, { 0, 1000, 0 }, 0.0, 100.0, false);
+    flecs::entity jet = world.entity("jet");
+    ecs::attach_at(jet, presets::fast_jet(), { 500, 1000, 0 }, 0.0, 200.0, false);
+    world.progress(1.0f / 100.0f);
+    const auto angle = [&] { return plane.try_get<Propeller>()->angle_deg; };
+    CHECK_NEAR(pose_of(plane).rotor_rpm, params.engine.propeller_rpm, 1e-6);
+    CHECK_NEAR(pose_of(plane).engine_rpm, 100.0, 1e-6);
+    CHECK_NEAR(angle(), 120.0, 0.01); // 2000 rev/min for 10 ms
+    CHECK(pose_of(jet).rotor_rpm == 0.0);
+    CHECK(pose_of(jet).engine_rpm > 30.0);
+    // Paused it keeps its rpm; the game's system leaves it out.
+    ecs::pause(plane);
+    const double stopped = angle();
+    world.progress(1.0f / 100.0f);
+    CHECK(angle() == stopped);
+}
+
 TEST_CASE("flecs: the pose carries air data, g and angles")
 {
     flecs::world world = make_world(WorldFrame::enu());

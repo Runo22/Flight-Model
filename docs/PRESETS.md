@@ -486,6 +486,34 @@ Aksungur için TAI'nin "750 kg faydalı yükle 12 saat" değeri, azami kalkış 
 yüzünden azaltılmış yakıtla ve dış yük direnciyle uçulan bir görevdir. Modelde bu,
 `set_fuel` ya da `InitialConditions::fuel` ile daha az yakıtla başlanarak temsil edilir.
 
+## Motor ve rotor devri
+
+`engine_rpm` (%) ve `rotor_rpm` (dev/dk) animasyon ve ses içindir; uçuş performansını etkilemez. Anma
+devri `EngineParams::propeller_rpm` ya da `RotorcraftParams::rotor_rpm` ile verilir (0 = bilinmiyor,
+`rotor_rpm` 0 kalır).
+
+| Preset | Anma devri | Kaynak |
+|---|---|---|
+| `tactical_airlifter()` | 842 | EASA P.012: sürekli 842, kalkışta 860 |
+| `medium_airlifter()` | 1020,7 | EASA P.087 |
+| `propeller_uav()`, `twin_propeller_uav()`, `carrier_uav()` | 2300 | TEI PD170 veri sayfası (azami güçte) |
+| `light_uav()` | 2387 | 5800 dev/dk motor, 2,43 dişli (dişli oranı tahmin) |
+| `attack_helicopter()`, `heavy_attack_helicopter()` | 355, 289 | Kanat ucu hızı ve rotor çapından |
+| `transport_helicopter()` | 225 | Yaklaşık |
+| `regional_turboprop()`, `turboprop_trainer()`, `heavy_uav()` | 1200, 2000, 2000 | Yaklaşık |
+| `light_propeller()` | 2700 | Doğrudan tahrikli pistonlu motorun tipik sınırı |
+| `multirotor()` | 9000 (tam itkide) | Tahmin |
+
+Nasıl hesaplanır:
+
+* **Jet:** itki fan devrinin ~2,5. kuvvetiyle artar (fan ~2, çekirdek ~3,5). Rölanti ~%30, afterburner'da
+  %100. Eğilim doğrudur; belirli bir motorun göstergesiyle birebir tutmaz.
+* **Sabit devirli pervane:** uçuşta hep anma devri; yerde rölantide ~%60 (T-6A'nın yer rölantisi %60-61).
+* **Sabit hatveli pervane** (`constant_speed_propeller = false`): güç ve hava hızıyla değişir.
+* **Helikopter:** rotor uçuşta hep %100; kalkış, `rotor_start_time` (5 s) dolup rotor hızlanana kadar
+  bekler. **Multirotor:** itkinin kareköküyle.
+* **Gemi:** ikisi de 0. Çok motorlu uçaklarda tek değer vardır, bütün motorlar aynı döner.
+
 ## Kendi uçağını ayarlamak
 
 1. En yakın preset'ten başla (ör. `auto p = fm::presets::twin_engine_fighter();`).
@@ -545,6 +573,12 @@ yüzünden azaltılmış yakıtla ve dış yük direnciyle uçulan bir görevdir
 * TEI PD170: [TEI](https://www.tei.com.tr/en/products/tei-pd170),
   [TEI veri sayfası](https://www.tei.com.tr/uploads/docs/1599124264_teipd170turbodieselaviationengine.pdf),
   [Unmanned Systems Technology](https://www.unmannedsystemstechnology.com/company/tei-tusas-engine-industries/tei-pd170/)
+* Pervane devirleri: [EASA P.012 (FH385/FH386)](https://www.easa.europa.eu/hr/downloads/7885/en),
+  [EASA P.087 (R391)](https://www.easa.europa.eu/nl/downloads/7845/en),
+  [TEI PD170 veri sayfası 2023](https://turdef.com/storage/files/articles/3854/v1699991136/TEI_PD_170_Engine_ebe4a889a1.pdf),
+  [Rotax 912 ULS](https://www.flyrotax.com/products/912-uls-s),
+  [T-6A işletme sınırları](https://www.sheppard.af.mil/Portals/65/T-6A%20Boldface%20Ops%20Limits%2C%201%20Jun%202023%20%28Filled%29.pdf);
+  itki ve fan devri: [PPRuNe tartışması](https://pprune.org/tech-log/226035-cmf56-7b-engine-power-rating.html)
 * T129 ATAK: [Army Technology](https://www.army-technology.com/projects/t129-attack-helicopter/),
   [GlobalMilitary](https://www.globalmilitary.net/aircraft/t129/)
 * AH-64D: [helis.com](https://www.helis.com/database/model/AH-64D-Apache/),

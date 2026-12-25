@@ -85,7 +85,8 @@ namespace fm::qt
         }
         else
         {
-            state = title_of(a.on_ground || a.phase == FlightPhase::TerrainContact ? to_string(a.phase) : to_string(a.mode));
+            const bool starting = a.mode == FlightMode::Takeoff && a.phase == FlightPhase::Parked;
+            state = starting ? tr("Rotor starting") : title_of(a.on_ground || a.phase == FlightPhase::TerrainContact ? to_string(a.phase) : to_string(a.mode));
             state += a.autopilot == ecs::AutopilotState::Engaged ? tr(" (autopilot)") : QString();
         }
         return a.paused ? state + tr(", paused") : state;

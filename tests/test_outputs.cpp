@@ -1,5 +1,8 @@
 // Derived outputs (air data, accelerations, g, rates) and speeds given as CAS or Mach.
+#include <algorithm>
 #include <cmath>
+#include <string_view>
+#include <variant>
 
 #include "fm/air_data.hpp"
 #include "fm/flight_agent.hpp"
@@ -384,4 +387,204 @@ TEST_CASE("fuel: preset endurance against published figures")
     CHECK(aksungur > 40.0 && aksungur < 49.0);
     CHECK(std::abs(endurance(presets::turboprop_trainer(), feet(15000.0), knots(188.0)).hours - 4.25) < 0.3);
     CHECK(std::abs(endurance(presets::jet_uav(), feet(30000.0), 182.0).hours - 5.0) < 0.5);
+}
+
+// --- Engine and rotor speed --------------------------------------------------------------------
+
+namespace
+{
+    FlightAgent parked(const VehicleParams& p)
+    {
+        InitialConditions ic;
+        ic.on_ground = true;
+        return { p, ic };
+    }
+    const fmtest::TerrainFn kFlat = [](double, double) { return 0.0; };
+
+    // Flies for `seconds`; the largest change of engine_rpm in one step.
+    double largest_step(FlightAgent& a, double seconds)
+    {
+        double last = a.state().engine_rpm;
+        double largest = 0.0;
+        simulate(a, seconds, kFlat, {}, [&](const FlightState& s, double) {
+            largest = std::max(largest, std::abs(s.engine_rpm - last));
+            last = s.engine_rpm;
+            CHECK(s.engine_rpm >= 0.0 && s.engine_rpm <= 100.0 + 1e-9);
+        });
+        return largest;
+    }
+} // namespace
+
+TEST_CASE("rpm: a jet from the start of the engine to its stop")
+{
+    const FixedWingParams p = presets::single_engine_fighter();
+    FlightAgent a = parked(p);
+    CHECK(a.state().engine_rpm == 0.0);
+    simulate(a, 5.0, kFlat);
+    CHECK(a.state().engine_rpm == 0.0);
+    CHECK(a.takeoff());
+    CHECK(largest_step(a, 8.0) < 2.0); // no jumps
+    CHECK(a.state().throttle > p.engine.dry_thrust_fraction);
+    CHECK_NEAR(a.state().engine_rpm, 100.0, 1e-9); // the afterburner does not turn it faster
+    CHECK(largest_step(a, 30.0) < 2.0);
+    CHECK(a.state().rotor_rpm == 0.0);
+
+    // In flight the thrust decides: more for a faster flight, idle in a descent.
+    FlightAgent b(p, airborne({ 0, 0, 5000 }, 0.0, 200.0));
+    CHECK(b.state().engine_rpm > 40.0);
+    simulate(b, 30.0);
+    const double slow = b.state().engine_rpm;
+    b.hold(0.0, 5000.0, 280.0);
+    simulate(b, 90.0);
+    const double fast = b.state().engine_rpm;
+    CHECK(fast > slow + 5.0 && fast < 100.0);
+    b.hold(0.0, 1000.0, 200.0);
+    simulate(b, 20.0);
+    CHECK(b.state().engine_rpm > 20.0 && b.state().engine_rpm < 40.0);
+
+    // Out of fuel it coasts down, refuelled it starts again.
+    b.set_fuel(0.0);
+    CHECK(largest_step(b, 20.0) < 1.0);
+    CHECK(b.state().engine_rpm == 0.0);
+    b.set_fuel(1000.0);
+    simulate(b, 10.0);
+    CHECK(b.state().engine_rpm > 20.0);
+}
+
+TEST_CASE("rpm: propellers with a governor and with a fixed pitch")
+{
+    const FixedWingParams p = presets::medium_airlifter();
+    FlightAgent a(p, airborne({ 0, 0, 1000 }, 0.0, p.cruise_speed));
+    CHECK_NEAR(a.state().rotor_rpm, p.engine.propeller_rpm, 1e-9);
+    a.hold(0.0, 2000.0, 100.0);
+    simulate(a, 30.0, {}, {}, [&](const FlightState& s, double) { CHECK_NEAR(s.rotor_rpm, p.engine.propeller_rpm, 1e-9); });
+
+    // On the ground at idle it turns slower.
+    FlightAgent lands(p, airborne({ 0, -8000, 500 }, 0.0, 80.0));
+    CHECK(lands.land(Runway { { 0.0, 0.0, 0.0 }, 0.0 }));
+    double rollout = 100.0;
+    simulate(lands, 400.0, kFlat, {}, [&](const FlightState& s, double) { rollout = s.phase == FlightPhase::Rollout ? std::min(rollout, s.engine_rpm) : rollout; });
+    CHECK(rollout > 50.0 && rollout < 70.0);
+    CHECK(lands.state().phase == FlightPhase::Landed);
+    CHECK(lands.state().rotor_rpm == 0.0);
+
+    // Fixed pitch: with the power and the airspeed.
+    const FixedWingParams light = presets::light_propeller();
+    FlightAgent b(light, airborne({ 0, 0, 1000 }, 0.0, light.cruise_speed));
+    simulate(b, 30.0);
+    const double cruise = b.state().rotor_rpm;
+    CHECK(cruise > 1800.0 && cruise < 2700.0);
+    b.hold(0.0, 200.0, light.cruise_speed);
+    simulate(b, 15.0);
+    CHECK(b.state().rotor_rpm < cruise - 200.0);
+}
+
+TEST_CASE("rpm: helicopters turn at one speed, multirotors with the thrust")
+{
+    const RotorcraftParams p = presets::attack_helicopter();
+    FlightAgent a = parked(p);
+    CHECK(a.state().rotor_rpm == 0.0);
+    CHECK(a.takeoff());
+    // It stands until the rotor is at its speed.
+    double lift_off = 0.0;
+    simulate(a, 10.0, kFlat, {}, [&](const FlightState& s, double t) {
+        CHECK(s.rotor_rpm >= p.rotor_rpm - 1e-9 || (s.on_ground && s.phase == FlightPhase::Parked && s.ground_speed == 0.0));
+        lift_off = s.on_ground ? t : lift_off;
+    });
+    CHECK_NEAR(lift_off, p.rotor_start_time, 0.5);
+    CHECK(!a.state().on_ground);
+    CHECK_NEAR(a.state().rotor_rpm, p.rotor_rpm, 1e-9);
+    CHECK_NEAR(a.state().engine_rpm, 100.0, 1e-9);
+    a.go_to({ 0, 2000, 100 });
+    simulate(a, 20.0, kFlat, {}, [&](const FlightState& s, double) { CHECK_NEAR(s.rotor_rpm, p.rotor_rpm, 1e-9); });
+
+    const RotorcraftParams small = presets::multirotor();
+    FlightAgent b(small, airborne({ 0, 0, 50 }, 0.0, 0.0));
+    simulate(b, 5.0, kFlat);
+    CHECK_NEAR(b.state().rotor_rpm, small.rotor_rpm / std::sqrt(small.thrust_to_weight), 1.0); // thrust ~ rpm^2
+    double most = 0.0;
+    b.hold(0.0, 80.0, 1.0);
+    simulate(b, 2.0, kFlat, {}, [&](const FlightState& s, double) { most = std::max(most, s.rotor_rpm); });
+    CHECK(most > 1.05 * small.rotor_rpm / std::sqrt(small.thrust_to_weight));
+
+    // Landed, they come to a stop.
+    for (FlightAgent* v : { &a, &b })
+    {
+        v->land();
+        simulate(*v, 200.0, kFlat);
+        CHECK(v->state().on_ground);
+        CHECK(v->state().rotor_rpm == 0.0);
+        CHECK(v->state().engine_rpm == 0.0);
+    }
+}
+
+TEST_CASE("rpm: a helicopter that waits for its rotor can be told otherwise")
+{
+    // At once, when the time is 0.
+    RotorcraftParams p = presets::attack_helicopter();
+    p.rotor_start_time = 0.0;
+    FlightAgent a = parked(p);
+    CHECK(a.takeoff());
+    CHECK(a.state().on_ground);
+    simulate(a, 1.0, kFlat);
+    CHECK(!a.state().on_ground);
+
+    // Sent somewhere while the rotor starts: it goes there, without starting again.
+    FlightAgent b = parked(presets::attack_helicopter());
+    CHECK(b.takeoff());
+    simulate(b, 4.0, kFlat);
+    b.go_to({ 0, 1500, 100 });
+    CHECK(b.mode() == FlightMode::Takeoff);
+    simulate(b, 2.0, kFlat);
+    CHECK(!b.state().on_ground);
+    simulate(b, 60.0, kFlat);
+    CHECK(b.state().position.y > 1000.0);
+
+    // Just landed, the rotor still turns: less to wait.
+    b.land();
+    for (int i = 0; i < 300 && !b.state().on_ground; ++i)
+    {
+        simulate(b, 1.0, kFlat);
+    }
+    CHECK(b.state().on_ground);
+    simulate(b, 3.0, kFlat);
+    CHECK(b.state().engine_rpm > 80.0 && b.state().engine_rpm < 95.0);
+    CHECK(b.takeoff());
+    simulate(b, 2.0, kFlat);
+    CHECK(!b.state().on_ground);
+
+    // Placed in the air meanwhile: it flies.
+    FlightAgent c = parked(presets::transport_helicopter());
+    CHECK(c.takeoff());
+    simulate(c, 1.0, kFlat);
+    CHECK(c.relocate({ 0, 0, 500 }, 0.0));
+    simulate(c, 5.0, kFlat);
+    CHECK(!c.state().on_ground);
+    CHECK(c.state().position.z > 480.0);
+}
+
+TEST_CASE("rpm: every preset, and vehicles that the host moves")
+{
+    for (const std::string_view name : presets::names())
+    {
+        const VehicleParams p = *presets::find(name);
+        const bool ship = std::holds_alternative<ShipParams>(p);
+        const auto* wing = std::get_if<FixedWingParams>(&p);
+        const bool turns = !ship && (!wing || wing->engine.type == EngineType::Propeller);
+        FlightAgent a(p, airborne({ 0, 0, 1500 }, 0.0, 60.0));
+        simulate(a, 5.0);
+        CHECK((a.state().rotor_rpm > 50.0) == turns);
+        CHECK((a.state().engine_rpm > 10.0) == !ship);
+        if (!ship)
+        {
+            // From its parking position into the air: at once.
+            FlightAgent b = parked(p);
+            simulate(b, 1.0, kFlat);
+            CHECK(b.state().engine_rpm == 0.0);
+            CHECK(b.relocate({ 0, 0, 1500 }, 0.0));
+            simulate(b, 0.1, kFlat);
+            CHECK(!b.state().on_ground);
+            CHECK(b.state().engine_rpm > 10.0);
+        }
+    }
 }

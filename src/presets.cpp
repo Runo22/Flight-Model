@@ -166,6 +166,7 @@ namespace fm::presets
         p.flaps_dcd0 = 0.02;
         p.engine.type = EngineType::Propeller;
         p.engine.max_power = 3.7e6;
+        p.engine.propeller_rpm = 1200.0;
         p.engine.fuel_consumption = 1.01e-7; // BSFC 0.6 lb/shp/h
         p.fuel_capacity = 5000.0;
         p.engine.static_thrust = 50000.0;
@@ -233,6 +234,8 @@ namespace fm::presets
         p.flaps_dcd0 = 0.02;
         p.engine.type = EngineType::Propeller;
         p.engine.max_power = 120000.0;
+        p.engine.propeller_rpm = 2700.0; // direct drive
+        p.engine.constant_speed_propeller = false;
         p.engine.fuel_consumption = 7.6e-8; // BSFC 0.45 lb/hp/h
         p.fuel_capacity = 110.0;
         p.engine.static_thrust = 2600.0;
@@ -294,6 +297,7 @@ namespace fm::presets
         p.max_tilt = deg2rad(35.0);
         p.max_acceleration = 5.0;
         p.thrust_to_weight = 2.2;
+        p.rotor_rpm = 9000.0; // ~10 inch propellers; ~6000 in hover
         p.attitude_time_constant = 0.12;
         p.velocity_time_constant = 0.7;
         p.thrust_time_constant = 0.06;
@@ -499,7 +503,8 @@ namespace fm::presets
         p.flaps_dcd0 = 0.025;
         p.speedbrake_dcd0 = 0.0;
         p.engine.type = EngineType::Propeller;
-        p.engine.max_power = 1.193e6;        // PT6A-68T, 1600 shp
+        p.engine.max_power = 1.193e6; // PT6A-68T, 1600 shp
+        p.engine.propeller_rpm = 2000.0;
         p.engine.fuel_consumption = 1.21e-7; // BSFC 0.72 lb/shp/h, fitted to 4.25 h at 15,000 ft
         p.fuel_capacity = 544.0;             // 680 l usable
         p.engine.static_thrust = 14000.0;
@@ -763,7 +768,8 @@ namespace fm::presets
         p.cd0 = 0.040;                // with the sensor turret and SATCOM radome
         p.induced_drag_k = 0.021;     // e ~0.8
         p.engine.max_power = 126.8e3; // 1x PD170, 170 hp
-        p.fuel_capacity = 385.0;      // estimate, fitted to 30 h
+        p.engine.propeller_rpm = 2300.0;
+        p.fuel_capacity = 385.0; // estimate, fitted to 30 h
         p.engine.static_thrust = 3000.0;
         p.cruise_speed = 46.3; // 90 kt (sources: 75-110 kt)
         p.max_speed = 60.3;    // 217 km/h (117 kt), EAS
@@ -780,7 +786,8 @@ namespace fm::presets
         p.cd0 = 0.031;
         p.induced_drag_k = 0.0197;    // e ~0.8
         p.engine.max_power = 253.6e3; // 2x PD170, 170 hp each
-        p.fuel_capacity = 690.0;      // estimate, fitted to 40-49 h with a light payload
+        p.engine.propeller_rpm = 2300.0;
+        p.fuel_capacity = 690.0; // estimate, fitted to 40-49 h with a light payload
         p.engine.static_thrust = 6000.0;
         p.cruise_speed = 50.0; // 180 km/h (97 kt)
         p.max_speed = 69.4;    // 250 km/h (135 kt), EAS
@@ -798,7 +805,8 @@ namespace fm::presets
         p.wing_area = 10.0;   // 12 m span, aspect ratio ~14 (area estimated)
         p.cd0 = 0.042;
         p.induced_drag_k = 0.028;
-        p.engine.max_power = 74.6e3; // 100 hp piston engine
+        p.engine.max_power = 74.6e3;     // 100 hp piston engine
+        p.engine.propeller_rpm = 2387.0; // 5800 rpm through a 2.43 gearbox
         p.engine.critical_altitude = 0.0;
         p.engine.density_exponent = 1.0;
         p.engine.static_thrust = 1700.0;
@@ -825,6 +833,7 @@ namespace fm::presets
         p.cd0 = 0.037;
         p.induced_drag_k = 0.032;
         p.engine.max_power = 126.8e3; // 1x PD170, 170 hp
+        p.engine.propeller_rpm = 2300.0;
         p.engine.static_thrust = 3200.0;
         p.fuel_capacity = 350.0;
         p.cruise_speed = 61.7; // 120 KTAS
@@ -844,7 +853,8 @@ namespace fm::presets
         p.wing_area = 32.0;   // 20 m span, aspect ratio ~12.5 (area estimated)
         p.cd0 = 0.025;
         p.induced_drag_k = 0.031;
-        p.engine.max_power = 1.119e6; // 2x AI-450, 750 hp each
+        p.engine.max_power = 1.119e6;    // 2x AI-450, 750 hp each
+        p.engine.propeller_rpm = 2000.0; // estimate
         p.engine.static_thrust = 20000.0;
         p.engine.critical_altitude = 0.0;
         p.engine.density_exponent = 0.68;
@@ -918,6 +928,7 @@ namespace fm::presets
         p.speedbrake_dcd0 = 0.02;
         p.engine.type = EngineType::Propeller;
         p.engine.max_power = 32.8e6; // 4x TP400-D6, 11,000 shp each
+        p.engine.propeller_rpm = 842.0;
         p.engine.static_thrust = 400000.0;
         p.engine.prop_efficiency = 0.85;
         p.engine.density_exponent = 0.65;
@@ -964,6 +975,7 @@ namespace fm::presets
         p.flaps_dcd0 = 0.03;
         p.engine.type = EngineType::Propeller;
         p.engine.max_power = 14.02e6; // 4x AE 2100D3, 4,700 shp each
+        p.engine.propeller_rpm = 1020.7;
         p.engine.static_thrust = 230000.0;
         p.engine.prop_efficiency = 0.85;
         p.engine.density_exponent = 1.1;
@@ -1133,6 +1145,7 @@ namespace fm::presets
         p.power_lapse_exponent = 1.3;
         p.power_efficiency = 0.85;
         p.rotor_disc_area = 111.2; // 11.9 m rotor
+        p.rotor_rpm = 355.0;       // from the tip speed
         p.induced_power_factor = 1.11;
         p.profile_power = 435e3;
         p.tip_speed = 221.0;
@@ -1170,6 +1183,7 @@ namespace fm::presets
         p.power_lapse_exponent = 1.26;
         p.power_efficiency = 0.85;
         p.rotor_disc_area = 168.1; // 14.63 m rotor
+        p.rotor_rpm = 289.0;       // from the tip speed
         p.induced_power_factor = 1.05;
         p.profile_power = 405e3;
         p.tip_speed = 221.0;
@@ -1207,6 +1221,7 @@ namespace fm::presets
         p.power_lapse_exponent = 1.2;
         p.power_efficiency = 0.93; // no tail rotor
         p.rotor_disc_area = 450.0; // 2x 18.29 m rotors, overlap removed
+        p.rotor_rpm = 225.0;
         p.induced_power_factor = 1.115;
         p.profile_power = 1.845e6;
         p.tip_speed = 225.0;
