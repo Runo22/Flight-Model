@@ -488,7 +488,7 @@ yüzünden azaltılmış yakıtla ve dış yük direnciyle uçulan bir görevdir
 
 ## Motor ve rotor devri
 
-`engine_rpm` (%) ve `rotor_rpm` (dev/dk) animasyon ve ses içindir; performansı etkilemez. Anma
+`engine_rpm` (%) ve `rotor_rpm` (dev/dk) animasyon ve ses içindir; uçuş performansını etkilemez. Anma
 devri `EngineParams::propeller_rpm` ya da `RotorcraftParams::rotor_rpm` ile verilir (0 = bilinmiyor,
 `rotor_rpm` 0 kalır).
 
@@ -510,7 +510,8 @@ Nasıl hesaplanır:
   %100. Eğilim doğrudur; belirli bir motorun göstergesiyle birebir tutmaz.
 * **Sabit devirli pervane:** uçuşta hep anma devri; yerde rölantide ~%60 (T-6A'nın yer rölantisi %60-61).
 * **Sabit hatveli pervane** (`constant_speed_propeller = false`): güç ve hava hızıyla değişir.
-* **Helikopter:** rotor uçuşta hep %100. **Multirotor:** itkinin kareköküyle.
+* **Helikopter:** rotor uçuşta hep %100; kalkış, `rotor_start_time` (5 s) dolup rotor hızlanana kadar
+  bekler. **Multirotor:** itkinin kareköküyle.
 * **Gemi:** ikisi de 0. Çok motorlu uçaklarda tek değer vardır, bütün motorlar aynı döner.
 
 ## Kendi uçağını ayarlamak

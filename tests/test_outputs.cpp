@@ -485,7 +485,14 @@ TEST_CASE("rpm: helicopters turn at one speed, multirotors with the thrust")
     FlightAgent a = parked(p);
     CHECK(a.state().rotor_rpm == 0.0);
     CHECK(a.takeoff());
-    simulate(a, 10.0, kFlat);
+    // It stands until the rotor is at its speed.
+    double lift_off = 0.0;
+    simulate(a, 10.0, kFlat, {}, [&](const FlightState& s, double t) {
+        CHECK(s.rotor_rpm >= p.rotor_rpm - 1e-9 || (s.on_ground && s.phase == FlightPhase::Parked && s.ground_speed == 0.0));
+        lift_off = s.on_ground ? t : lift_off;
+    });
+    CHECK_NEAR(lift_off, p.rotor_start_time, 0.5);
+    CHECK(!a.state().on_ground);
     CHECK_NEAR(a.state().rotor_rpm, p.rotor_rpm, 1e-9);
     CHECK_NEAR(a.state().engine_rpm, 100.0, 1e-9);
     a.go_to({ 0, 2000, 100 });
@@ -509,6 +516,51 @@ TEST_CASE("rpm: helicopters turn at one speed, multirotors with the thrust")
         CHECK(v->state().rotor_rpm == 0.0);
         CHECK(v->state().engine_rpm == 0.0);
     }
+}
+
+TEST_CASE("rpm: a helicopter that waits for its rotor can be told otherwise")
+{
+    // At once, when the time is 0.
+    RotorcraftParams p = presets::attack_helicopter();
+    p.rotor_start_time = 0.0;
+    FlightAgent a = parked(p);
+    CHECK(a.takeoff());
+    CHECK(a.state().on_ground);
+    simulate(a, 1.0, kFlat);
+    CHECK(!a.state().on_ground);
+
+    // Sent somewhere while the rotor starts: it goes there, without starting again.
+    FlightAgent b = parked(presets::attack_helicopter());
+    CHECK(b.takeoff());
+    simulate(b, 4.0, kFlat);
+    b.go_to({ 0, 1500, 100 });
+    CHECK(b.mode() == FlightMode::Takeoff);
+    simulate(b, 2.0, kFlat);
+    CHECK(!b.state().on_ground);
+    simulate(b, 60.0, kFlat);
+    CHECK(b.state().position.y > 1000.0);
+
+    // Just landed, the rotor still turns: less to wait.
+    b.land();
+    for (int i = 0; i < 300 && !b.state().on_ground; ++i)
+    {
+        simulate(b, 1.0, kFlat);
+    }
+    CHECK(b.state().on_ground);
+    simulate(b, 3.0, kFlat);
+    CHECK(b.state().engine_rpm > 80.0 && b.state().engine_rpm < 95.0);
+    CHECK(b.takeoff());
+    simulate(b, 2.0, kFlat);
+    CHECK(!b.state().on_ground);
+
+    // Placed in the air meanwhile: it flies.
+    FlightAgent c = parked(presets::transport_helicopter());
+    CHECK(c.takeoff());
+    simulate(c, 1.0, kFlat);
+    CHECK(c.relocate({ 0, 0, 500 }, 0.0));
+    simulate(c, 5.0, kFlat);
+    CHECK(!c.state().on_ground);
+    CHECK(c.state().position.z > 480.0);
 }
 
 TEST_CASE("rpm: every preset, and vehicles that the host moves")

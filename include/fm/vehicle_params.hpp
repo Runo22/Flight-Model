@@ -188,6 +188,9 @@ namespace fm
         // rev/min, only for FlightState::rotor_rpm (0 = unknown): helicopters the governed speed of
         // the main rotor, multirotors the speed at full thrust.
         double rotor_rpm = 0.0;
+        // s, helicopters: from a standstill until the rotor is at its speed. A takeoff waits for it
+        // on the ground; 0 = lifts off at once.
+        double rotor_start_time = 5.0;
 
         // --- Helicopter (all optional; the defaults keep the multirotor behaviour) -------
         // Power-limited performance from momentum theory when engine_power and

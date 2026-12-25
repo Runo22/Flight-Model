@@ -107,7 +107,12 @@ TEST_CASE("deck: helicopter lands on a sailing carrier, rides through a turn, ta
     // Takeoff with the deck's velocity: straight up from the spot.
     CHECK(heli.takeoff({}));
     double max_drift = 0.0;
-    run(ship, heli, 20.0, [&](double) {
+    // Rides on its spot until the rotor turns.
+    run(ship, heli, 0.5 * p.rotor_start_time, [&](double) {
+        CHECK(heli.rotorcraft()->on_deck());
+        CHECK((heli.state().position.xy() - spot_position(ship, spot).xy()).length() < 0.05);
+    });
+    run(ship, heli, 25.0, [&](double) {
         if (heli.mode() == FlightMode::Takeoff)
         {
             max_drift = std::max(max_drift, (heli.state().position.xy() - spot_position(ship, spot).xy()).length());

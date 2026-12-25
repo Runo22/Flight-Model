@@ -25,8 +25,8 @@ namespace fm
         Attitude attitude_ {};
     };
 
-    // Speed of the engines, propellers or rotors, as a share of the rated speed. Only an output:
-    // nothing waits for an engine to start.
+    // Speed of the engines, propellers or rotors, as a share of the rated speed. An output; only
+    // the takeoff of a helicopter waits for it.
     class EngineSpeed
     {
     public:

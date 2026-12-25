@@ -92,7 +92,7 @@ Uçağı oyun hareket ettiriyorsa ve yalnızca bırakınca uçması gerekiyorsa 
 
 ### Pervane ve rotor animasyonu
 
-`FlightPose` iki devir taşır. İkisi de yalnızca çıktıdır, uçuşu etkilemez; motor kapalıyken 0'dır.
+`FlightPose` iki devir taşır; motor kapalıyken ikisi de 0'dır.
 
 | Alan | Ne | Nerede işe yarar |
 |---|---|---|
@@ -111,8 +111,10 @@ world.system<const fm::ecs::FlightPose, game::Propeller>("PervaneyiDondur")
 
 * **Hızlı pervaneyi çevirmek yerine bulanık disk göster.** 60 karede 1200 dev/dk her karede 120°
   eder: altı palli pervane duruyor gibi görünür. Geçişi `rotor_rpm` ile yap (ör. 300'ün üstünde disk).
-* **Motorun çalışmasını kalkış beklemez.** Devir sabit kanatta 5, helikopterde 3 saniyede dolar;
-  helikopter rotor tam hızına çıkmadan havalanmaya başlar.
+* **Helikopter, rotoru tam hıza çıkana kadar yerde bekler** (`RotorcraftParams::rotor_start_time`,
+  varsayılan 5 s; 0 = hemen kalkar). İnişten hemen sonra kalkarsa rotor hâlâ döndüğü için bekleme
+  kısalır. Beklerken `mode` `Takeoff`, `phase` `Parked` olur.
+* **Sabit kanat motorunu beklemez:** devir 5 saniyede dolar, uçak o sırada hareket edebilir.
 * **Uçağı oyun uçururken `FlightPose` yoktur** (otopilot beklemedeyken de). O sırada devri oyun verir.
 * `set_paused(world, true)` ile durdurulan dünyada devir olduğu gibi kalır; animasyonu da durdur.
 

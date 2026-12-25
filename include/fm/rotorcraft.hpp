@@ -140,6 +140,7 @@ namespace fm
         double deck_hover_height() const;
         void guide_route(Command& cmd);
         void finish_route(EndBehavior behavior);
+        void begin_climb(); // of a takeoff, once the rotor is at its speed
         void finish_takeoff(double altitude);
         void settle_relocation(const Relocation& r); // once the ground at the new place is known
         void integrate(const Command& cmd, const AtmosphereSample& atm, const Vec3& wind, double dt);
@@ -160,6 +161,7 @@ namespace fm
         double ground_effect(double airspeed, double density) const; // induced power factor
         void update_power_curve(double density);
         void update_rotor_speed(double dt);
+        bool rotor_ready() const;                     // to lift off
         double rotor_speed() const;                   // of turning rotors, share of the rated speed
         double max_climb_rate(double airspeed) const; // m/s, negative = cannot hold altitude
         void limit_by_power(Vec2& v_h, double& vz) const;

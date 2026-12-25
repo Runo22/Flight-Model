@@ -31,9 +31,8 @@ namespace fm
         constexpr double kDeckTranslateSpeed = 3.0;  // m/s relative to the deck, moving over the spot
         constexpr double kDeckAlignRadius = 1.0;     // m, over the spot
 
-        // Rotor speed (an output only): the takeoff does not wait for it.
-        constexpr double kRotorStartTime = 3.0; // s, helicopters
-        constexpr double kRotorStopTime = 30.0;
+        // Rotor speed; helicopters start in rotor_start_time.
+        constexpr double kRotorStopTime = 30.0; // s
         constexpr double kMotorStartTime = 0.3; // s, electric motors of multirotors
         constexpr double kMotorStopTime = 1.0;
     } // namespace
@@ -230,13 +229,23 @@ namespace fm
         ground_reference_ = ground_elevation();
         hold_point_ = position_.xy();
         mode_ = FlightMode::Takeoff;
-        phase_ = FlightPhase::InitialClimb;
+        phase_ = FlightPhase::Parked; // until it lifts off, see begin_climb()
         route_.clear();
+        begin_climb();
+        return true;
+    }
+
+    void RotorcraftAgent::begin_climb()
+    {
+        if (!on_ground_ || mode_ != FlightMode::Takeoff || phase_ != FlightPhase::Parked || !rotor_ready())
+        {
+            return;
+        }
+        phase_ = FlightPhase::InitialClimb;
         if (deck_stage_ == DeckStage::OnDeck)
         {
             deck_stage_ = DeckStage::Takeoff;
         }
-        return true;
     }
 
     bool RotorcraftAgent::land()
@@ -446,6 +455,7 @@ namespace fm
                 leader_fresh_ = true;
             }
         }
+        begin_climb();
         if (deck_stage_ == DeckStage::OnDeck)
         {
             ride_deck(slot_ref, dt);
@@ -483,7 +493,7 @@ namespace fm
         cmd.yaw = yaw_target_;
 
         const bool parked = phase_ == FlightPhase::Parked || phase_ == FlightPhase::Landed || phase_ == FlightPhase::TerrainContact;
-        if (on_ground_ && parked && mode_ != FlightMode::Takeoff)
+        if (on_ground_ && parked)
         {
             cmd.motors_off = true;
             return cmd;
@@ -1115,11 +1125,16 @@ namespace fm
         return helicopter() ? 1.0 : std::sqrt(std::clamp(thrust_ / (p_.thrust_to_weight * p_.mass * kGravity), 0.0, 1.0));
     }
 
+    bool RotorcraftAgent::rotor_ready() const
+    {
+        return !helicopter() || p_.rotor_start_time <= 0.0 || rotor_speed_.value() >= 1.0;
+    }
+
     void RotorcraftAgent::update_rotor_speed(double dt)
     {
         const bool running = !on_ground_ || mode_ == FlightMode::Takeoff;
         const bool large = helicopter();
-        rotor_speed_.update(running, rotor_speed(), 0.0, large ? kRotorStartTime : kMotorStartTime, large ? kRotorStopTime : kMotorStopTime, dt);
+        rotor_speed_.update(running, rotor_speed(), 0.0, large ? p_.rotor_start_time : kMotorStartTime, large ? kRotorStopTime : kMotorStopTime, dt);
     }
 
     void RotorcraftAgent::update_output(const AtmosphereSample& atm, const Vec3& wind)
