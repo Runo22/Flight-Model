@@ -59,7 +59,10 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 
 * **İstanbul, İzmir ve Adana pistleri gerçek arazi yüksekliği ister.** Demoların sentetik
   arazisi her yerde ~900 m'dir, İzmir pisti ise 111 m'dedir. Gerçek HOT verisiyle
-  `DemoSetup::synthetic_terrain = false` yap ve yüksekliği `TerrainHeight`'a yaz.
+  `DemoSetup::height_of_terrain`'i ver ve yüksekliği her kare `TerrainHeight`'a yaz.
+* **Kaydettiğin pistin rakımı arazininkiyle tutmalı.** 10 m fark sorun olmaz; pist araziden 22 m
+  yukarıdayken uçak havada flare yapar ve iniş `TerrainContact` sayılır. Demo pistleri
+  `height_of_terrain` ile kendiliğinden tutar.
 * **`add_turkish_runways()` kendiliğinden çağrılmaz.** `bind_world()` yalnızca üç demo
   havaalanını kaydeder.
 * **Demo havaalanları (`ankara::kAirfields`) yaklaşıktır.** Örneğin Güvercinlik pisti demoda

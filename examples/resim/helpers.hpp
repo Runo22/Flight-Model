@@ -15,6 +15,7 @@
 // Standart Headers
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <vector>
 ///////////////////////////////////////////////////////////////////////////////
 // External Headers
@@ -64,7 +65,7 @@ namespace ankara
 
     // Synthetic terrain: a gently rolling basin at ~900 m, hills around the city, Elmadag
     // (~1,850 m) to the east-south-east, flat airfields.
-    // TODO remove with the terrain server (HOT) plugin.
+    // Used without the game's, see DemoSetup::height_of_terrain.
     double terrain(double lat, double lon);
 
 } // namespace ankara
@@ -76,8 +77,11 @@ struct DemoSetup
 {
     // Projection origin, used when the world has none yet (the middle of the play area).
     fm::GeoPoint origin { 39.93, 32.80, 0.0 };
-    // fm::ecs::TerrainHeight from ankara::terrain() every frame. Turn off once the game
-    // writes the real height of terrain (HOT).
+    // The game's height of terrain (HOT), m, at a latitude and longitude. With it, aircraft and
+    // runways are placed on the real ground, and the game writes fm::ecs::TerrainHeight itself.
+    // Empty, or without a value there (not loaded yet): ankara::terrain().
+    std::function<std::optional<double>(double lat, double lon)> height_of_terrain;
+    // fm::ecs::TerrainHeight from ankara::terrain() every frame; never with height_of_terrain.
     bool synthetic_terrain = true;
     // resim::core::WaypointList follows the route each agent flies (routes, go_to, the route
     // after a takeoff, shown from the start of the takeoff), with current_index on the
@@ -175,6 +179,8 @@ double distance(flecs::entity e, const ankara::Place& p);
 double distance(flecs::entity a, flecs::entity b);
 
 double height_above_terrain(flecs::entity e);
+// The ground there, m above sea level: the game's (DemoSetup::height_of_terrain) or the synthetic one.
+double height_of_terrain(double lat, double lon);
 
 // Where `e` is on runway `r`: meters along it from the threshold, meters right of it.
 fm::Vec2 on_runway(flecs::entity e, const fm::Runway& r);

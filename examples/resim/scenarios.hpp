@@ -102,6 +102,9 @@ namespace demo
     // name do not matter. Not inside a system (see fm::ecs::Control::command() for other threads).
     std::string run_scenario(const char* text);
 
+    // Name and title of every scenario, one on a line. On any thread.
+    std::string get_scenarios_table();
+
     // Adds "run <scenario>", "stop [scenario]" and "scenarios" to the text commands of the world.
     // Called by bind_world().
     void add_scenario_commands(flecs::world& world);

@@ -21,8 +21,8 @@ metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klas
 
 > **Not:** Arazi gerçek yükseklik verisi değildir. ~900 m'lik Ankara havzası, çevre tepeleri
 > ve Elmadağ (~1.850 m) olan, havaalanlarında düzleşen sentetik bir yüzeydir. Havaalanı ve yer
-> koordinatları, rakımlar ve pist yönleri yaklaşıktır. HOT eklentisi gelince
-> `DemoSetup::synthetic_terrain = false` yapılır.
+> koordinatları, rakımlar ve pist yönleri yaklaşıktır. Oyunun kendi arazisi
+> varsa aşağıdaki [Oyunun arazisi](#oyunun-arazisi-hot) bölümüne bak.
 
 ## Eklentiye bağlama
 
@@ -37,6 +37,25 @@ const std::string title = demo::run_scenario("flypast");       // başlık ya da
 unbind_world();
 fm::ecs::unload(world);
 ```
+
+### Oyunun arazisi (HOT)
+
+`helpers` ve `scenarios` dosyalarını değiştirmek gerekmez; oyunun yükseklik sorgusu dışarıdan verilir:
+
+```cpp
+DemoSetup setup;
+setup.height_of_terrain = [](double lat, double lon) -> std::optional<double> {
+    flecs::world world = resim::core::get_world();
+    return resim::core::terrain_height(world, lat, lon); // değer yoksa sentetik arazi kullanılır
+};
+bind_world(world, setup);
+```
+
+* Uçaklar gerçek zemine konur, üç havaalanının pistleri o yükseklikle kaydedilir. Arazi eklentiden
+  sonra yüklenirse pistler en geç bir saniye içinde düzelir.
+* Sentetik arazi kendiliğinden kapanır. `fm::ecs::TerrainHeight`'ı her kare oyun yazar (ör.
+  `HotRequest`'ten).
+* Değer yoksa `0.0` döndürme, boş `std::optional` döndür: 0 deniz seviyesi sayılır.
 
 `bind_world()` tek dünyayı bir kere bağlar; sonra hiçbir yardımcı `world` parametresi almaz:
 
@@ -55,7 +74,7 @@ siler:
 |---|---|---|
 | `DemoScenarios` | `PreStore`, immediate | Senaryo mantıkları. Uçuş modeli adım attıktan ve `Transform` yazıldıktan sonra çalışır. Bir sistemin içinde çalıştığı için var olan ajanlara verilen komutlar (iniş, taksi, tur) hemen etkili olur. Eklenen ya da silinen bileşenler (yeni ajan, `follow()`, `stop_following()`) ise sistem bitince işlenir. Orada oluşturulan bir ajanın komutu `spawn()`'ın `setup` parametresiyle verilir |
 | `DemoRouteDisplay` | `PostUpdate` | `resim::core::WaypointList`, her ajanın uçtuğu rotayı (rota, `go_to`, kalkıştan sonraki rota), `current_index` ile hedef noktayı ve `loop` ile rotanın döngü olup olmadığını gösterir. Rota yalnızca değiştiğinde bir kere dönüştürülür; sonra sadece indeks güncellenir. `Loiter` emriyle atılan turun merkezi de gösterilir. Diğer şeyler için `show_waypoints()` |
-| `DemoTerrain` | `PreUpdate` | `fm::ecs::TerrainHeight`, `ankara::terrain()` ile doldurulur (`DemoSetup::synthetic_terrain`) |
+| `DemoTerrain` | `PreUpdate` | `fm::ecs::TerrainHeight`, `ankara::terrain()` ile doldurulur (`DemoSetup::synthetic_terrain`; `height_of_terrain` verilince kapalıdır) |
 
 ## Senaryo ve komut çalıştırma
 

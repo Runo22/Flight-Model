@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <string_view>
 #include <vector>
 ///////////////////////////////////////////////////////////////////////////////
 // External Headers
@@ -39,7 +40,7 @@ namespace demo
     {
         // Akinci, runway 03 threshold.
         const double lat = 40.06563462482789, lon = 32.55461880413686, heading = 32.5;
-        const fm::GeoPoint threshold { lat, lon, ankara::terrain(lat, lon) };
+        const fm::GeoPoint threshold { lat, lon, height_of_terrain(lat, lon) };
         flecs::entity uav = spawn("Anka-3", PlatformType::Anka3, { lat, lon, 0.0, 0.0, 0.0, heading }, 0.0, true);
         fm::Route route;
         route.waypoints = { wp(40.13, 32.70, 1500.0),
@@ -462,8 +463,8 @@ namespace demo
     {
         const fm::Runway esb = runway(ankara::kEsenboga);
         const fm::Runway akn = runway(ankara::kAkinci);
-        flecs::entity airliner = spawn("A400M", PlatformType::A400M, { ankara::kEsenboga.lat, ankara::kEsenboga.lon, ankara::kEsenboga.elevation + 2500.0, 0, 0, 200.0 }, 150.0);
-        flecs::entity aksungur = spawn("Aksungur Recovery", PlatformType::Aksungur, { ankara::kAkinci.lat, ankara::kAkinci.lon, ankara::kAkinci.elevation + 2000.0, 0, 0, 300.0 }, 50.0);
+        flecs::entity airliner = spawn("A400M", PlatformType::A400M, { ankara::kEsenboga.lat, ankara::kEsenboga.lon, height_of_terrain(ankara::kEsenboga.lat, ankara::kEsenboga.lon) + 2500.0, 0, 0, 200.0 }, 150.0);
+        flecs::entity aksungur = spawn("Aksungur Recovery", PlatformType::Aksungur, { ankara::kAkinci.lat, ankara::kAkinci.lon, height_of_terrain(ankara::kAkinci.lat, ankara::kAkinci.lon) + 2000.0, 0, 0, 300.0 }, 50.0);
         fm::ecs::agent(airliner)->land(esb);
         fm::ecs::agent(aksungur)->land(akn);
 
@@ -638,7 +639,25 @@ namespace demo
         }
         const std::string answer = fm::ecs::command(sim_world(), text);
         // One word that is nothing at all.
-        return answer.starts_with("[ERR] no command or aircraft called") ? std::format("[ERR] Failed to find matching scenario: {}", text) : answer;
+        return answer.starts_with("[ERR] no command or aircraft called") ? std::format("[ERR] Failed to find matching scenario: \"{}\"", text) : answer;
+    }
+
+    std::string get_scenarios_table()
+    {
+        std::size_t name_width = 0;
+        std::size_t title_width = 0;
+        for (const Scenario& s : demo_scenarios)
+        {
+            name_width = std::max(name_width, std::string_view(s.name).size());
+            title_width = std::max(title_width, std::string_view(s.title).size());
+        }
+        std::string table = std::format("{:_<{}} | {}\n", "Name", name_width, "Description");
+        table += std::string(name_width + 3 + title_width, '-') + "\n";
+        for (const Scenario& s : demo_scenarios)
+        {
+            table += std::format("{:_<{}} | {}\n", s.name, name_width, s.title);
+        }
+        return table;
     }
 
     void add_scenario_commands(flecs::world& world)

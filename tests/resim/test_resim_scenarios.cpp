@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "fm/ecs/commands.hpp"
@@ -32,6 +33,18 @@ namespace
         }
     }
 
+    // A game with a height of terrain of its own, 22 m lower than the synthetic one.
+    struct Hot
+    {
+        bool on = false;
+        bool loaded = true;
+        std::optional<double> operator()(double lat, double lon) const
+        {
+            return loaded ? std::optional<double>(ankara::terrain(lat, lon) - 22.0) : std::nullopt;
+        }
+    };
+    Hot hot;
+
     // The game: a world with the flight module, the transform binding and the demo helpers.
     struct Game
     {
@@ -41,7 +54,19 @@ namespace
             game_world = world.c_ptr();
             fm::ecs::load(world);
             fm::ecs::bind_geo_transform<resim::core::Transform>(world);
-            bind_world(world);
+            DemoSetup setup;
+            if (hot.on)
+            {
+                setup.height_of_terrain = [](double lat, double lon) { return hot(lat, lon); };
+                // Its HOT plugin, and the bridge of the flight plugin.
+                world.system<const resim::core::Transform, resim::core::HotRequest>("Hot").kind(flecs::OnLoad).each([](const resim::core::Transform& t, resim::core::HotRequest& request) {
+                    request.value = hot(t.latitude_deg, t.longitude_deg).value_or(request.value);
+                });
+                world.system<const resim::core::HotRequest, fm::ecs::TerrainHeight>("TerrainIn").kind(flecs::PreUpdate).each([](const resim::core::HotRequest& request, fm::ecs::TerrainHeight& terrain) {
+                    terrain.value = request.value;
+                });
+            }
+            bind_world(world, setup);
         }
         ~Game()
         {
@@ -90,7 +115,7 @@ namespace
     void anka3_tour()
     {
         Game g;
-        check(demo::run_scenario("no_such_scenario") == "[ERR] Failed to find matching scenario: no_such_scenario", "an unknown name gives the error text");
+        check(demo::run_scenario("no_such_scenario") == "[ERR] Failed to find matching scenario: \"no_such_scenario\"", "an unknown name gives the error text");
         check(demo::run_scenario("anka3_tour") == demo::demo_scenarios[0].title, "run_scenario returns the title");
         // The route is shown from the start of the takeoff, with the same points once flown.
         bool shown_on_ground = true;
@@ -357,11 +382,12 @@ namespace
         check(says(demo::run_scenario("hurjet syria then wait 600; land akinci"), "OK Hurjet Syria: then Wait 600; Land akinci"), "orders for an aircraft of the scenario");
         check(says(demo::run_scenario("hurjet syria goto 40"), "[ERR] GoTo needs a value for longitude"), "what is wrong with a command");
 
-        const char* script = "spawn f16 \"Sirin_F-16_Blok30_0042_Akinci\" akinci\n"
-                             "spawn f16 \"Sirin_F-16_Blok30_0043_Akinci\" akinci along=-60\n"
-                             "lead = sirin 42\n"
-                             "lead takeoff; goto 40.2 32.7 3000; land akinci\n"
-                             "lead formup sirin 43 trail";
+        const char* script =
+            "spawn f16 \"Sirin_F-16_Blok30_0042_Akinci\" akinci\n"
+            "spawn f16 \"Sirin_F-16_Blok30_0043_Akinci\" akinci along=-60\n"
+            "lead = sirin 42\n"
+            "lead takeoff; goto 40.2 32.7 3000; land akinci\n"
+            "lead formup sirin 43 trail";
         check(demo::run_scenario(script).starts_with("OK #"), "a scenario as text");
         flecs::entity lead = g["Sirin_F-16_Blok30_0042_Akinci"];
         flecs::entity wing = g["Sirin_F-16_Blok30_0043_Akinci"];
@@ -433,6 +459,51 @@ namespace
         check(ended, "every scenario ended");
     }
 
+    // Aircraft and runways on the game's own terrain: only a function in the DemoSetup.
+    void real_terrain()
+    {
+        hot.on = true;
+        {
+            // Loaded after the plugin.
+            hot.loaded = false;
+            Game g;
+            const auto akinci = [&] {
+                for (const fm::ecs::NamedRunway& r : fm::ecs::runways(g.world))
+                {
+                    if (r.name == "Akinci")
+                    {
+                        return r.threshold.altitude;
+                    }
+                }
+                return 0.0;
+            };
+            check(std::abs(akinci() - ankara::kAkinci.elevation) < 0.01, "without a value the synthetic height counts");
+            hot.loaded = true;
+            g.run(1.5);
+            check(std::abs(akinci() - (ankara::kAkinci.elevation - 22.0)) < 0.01, "the runways get the real height once it is known");
+            demo::run_scenario("spawn f16 Viper akinci");
+            check(std::abs(transform(g["Viper"]).alt_m - (ankara::kAkinci.elevation - 22.0)) < 3.0, "spawned on the real ground");
+        }
+        anka3_tour();
+        circuit();
+        flypast();
+        recovery();
+        lowlevel();
+        hot.on = false;
+    }
+
+    // The list of the console.
+    void table()
+    {
+        const std::string text = demo::get_scenarios_table();
+        bool all = text.starts_with("Name");
+        for (const demo::Scenario& s : demo::demo_scenarios)
+        {
+            all = all && text.find(std::string("\n") + s.name) != std::string::npos && text.find(std::string(" | ") + s.title + "\n") != std::string::npos;
+        }
+        check(all, "every scenario is in the table");
+    }
+
     struct Test
     {
         const char* name;
@@ -454,6 +525,8 @@ namespace
         { "platforms", platforms },
         { "orders", orders },
         { "commands", commands },
+        { "real_terrain", real_terrain },
+        { "table", table },
         { "--restart", restart },
         { "--all", all },
     };
