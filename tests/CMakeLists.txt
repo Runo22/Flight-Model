@@ -100,6 +100,37 @@ if(TARGET fm::flecs)
   endif()
 endif()
 
+# The module in one DLL, a user interface's Control in another one. With Flecs as a shared library
+# only (FM_FLECS_SHARED=ON), as every plugin.
+if(TARGET fm::flecs AND FM_FLECS_LINK)
+  set(fm_two_dlls_flecs ${FM_FLECS_LINK})
+  get_target_property(fm_two_dlls_aliased ${FM_FLECS_LINK} ALIASED_TARGET)
+  if(fm_two_dlls_aliased)
+    set(fm_two_dlls_flecs ${fm_two_dlls_aliased})
+  endif()
+  get_target_property(fm_two_dlls_type ${fm_two_dlls_flecs} TYPE)
+  if(fm_two_dlls_type STREQUAL "SHARED_LIBRARY")
+    foreach(part runtime editor)
+      add_library(fm_two_dlls_${part} MODULE two_dlls/${part}.cpp)
+      target_link_libraries(fm_two_dlls_${part} PRIVATE fm::flecs)
+      target_compile_options(fm_two_dlls_${part} PRIVATE ${FM_WARNINGS})
+      set_target_properties(fm_two_dlls_${part} PROPERTIES PREFIX "" CXX_VISIBILITY_PRESET hidden
+                                                           VISIBILITY_INLINES_HIDDEN ON)
+      # Linux: a copy of the library's code each, as DLLs have it.
+      if(UNIX AND NOT APPLE)
+        target_link_options(fm_two_dlls_${part} PRIVATE -Wl,-Bsymbolic -Wl,--exclude-libs,ALL)
+      endif()
+    endforeach()
+    add_executable(fm_two_dlls two_dlls/host.cpp)
+    target_link_libraries(fm_two_dlls PRIVATE ${FM_FLECS_LINK} ${CMAKE_DL_LIBS})
+    target_compile_features(fm_two_dlls PRIVATE cxx_std_20)
+    target_compile_options(fm_two_dlls PRIVATE ${FM_WARNINGS})
+    add_dependencies(fm_two_dlls fm_two_dlls_runtime fm_two_dlls_editor)
+    add_test(NAME fm_two_dlls COMMAND fm_two_dlls $<TARGET_FILE:fm_two_dlls_runtime>
+                                                  $<TARGET_FILE:fm_two_dlls_editor>)
+  endif()
+endif()
+
 if(TARGET fm::qt)
   find_package(Threads REQUIRED)
   add_executable(fm_qt_tests qt/main_qt.cpp qt/run_tests.cpp qt/test_qt.cpp qt/without_qt.cpp)

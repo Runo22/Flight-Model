@@ -259,14 +259,13 @@ namespace fm::qt
                 }
                 if (r->name_of)
                 {
-                    // "+name" or "-name", see name().
                     const ecs::CommandResult result = result_of(r->answers.front());
                     d->asked.remove(r->name_of);
                     Data::Known learnt { number_of(r->name_of), false, d->clock.elapsed() };
-                    if (result.ok)
+                    if (!result.text.empty())
                     {
-                        learnt.name = text_of(result.text).mid(1);
-                        learnt.vehicle = result.text.front() == '+';
+                        learnt.name = text_of(result.text);
+                        learnt.vehicle = result.ok;
                     }
                     const auto old = d->known.constFind(r->name_of);
                     changed = changed || old == d->known.constEnd() || old->name != learnt.name || old->vehicle != learnt.vehicle;
@@ -320,14 +319,7 @@ namespace fm::qt
             Request request;
             request.name_of = id;
             const std::lock_guard lock(d->mutex);
-            request.answers.push_back(d->control.run([id](flecs::world& world) {
-                const flecs::entity e(world, id);
-                if (!e.is_alive())
-                {
-                    return ecs::CommandResult { false, "" };
-                }
-                return ecs::CommandResult { true, (ecs::detail::is_vehicle(e) ? "+" : "-") + ecs::display_name(e) };
-            }));
+            request.answers.push_back(d->control.identify(id));
             d->pending.push_back(std::move(request));
         }
         return known != d->known.constEnd() ? known->name : number_of(id);

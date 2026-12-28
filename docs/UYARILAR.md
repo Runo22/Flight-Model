@@ -17,6 +17,8 @@ Kütüphaneyi oyuna ve arayüze bağlarken gözden kaçabilecek noktalar. Kullan
 
 * **`setControl()` ve `clearControl()` her iş parçacığından çağrılır, geri kalan her şey yalnızca
   arayüzünkinden.** `fm::ecs::control(world)` ise dünyanın iş parçacığında alınır.
+* **Tarayıcı başka bir DLL'deyse `addEntityMenuHook()`'u oradan çağır,** uçuş eklentisinden değil;
+  yoksa eklenti kalkınca sağ tık çöker. Bkz. [`KILAVUZ.md`](KILAVUZ.md#ayrı-dlller).
 * **DLL kaldırılmadan önce sıra:** `browser->removeMenuHook(hook)`, menüyü ve paneli sil,
   `link->clearControl()`. Menünün ve panelin kodu eklentideyse onların bir geri çağrısı içinden
   kaldırma; işi kuyruğa at.
