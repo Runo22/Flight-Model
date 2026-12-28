@@ -363,8 +363,7 @@ int main(int argc, char** argv)
         light.mass = 100000.0;
         const Takeoff to = takeoff(light);
         const Landing ld = landing(light, 1.0, deg2rad(4.0));
-        std::printf("At 100,000 kg: takeoff roll %.0f m (reference 980 m), over 50 ft %.0f m, landing roll %.0f m, from 50 ft %.0f m (reference 770 m), approach %.0f kt\n\n",
-                    to.ground_roll, to.to_50ft, ld.ground_roll, ld.from_50ft, kt(ld.approach_speed));
+        std::printf("At 100,000 kg: takeoff roll %.0f m (reference 980 m), over 50 ft %.0f m, landing roll %.0f m, from 50 ft %.0f m (reference 770 m), approach %.0f kt\n\n", to.ground_roll, to.to_50ft, ld.ground_roll, ld.from_50ft, kt(ld.approach_speed));
     }
     if (wanted(filter, "medium_airlifter"))
     {

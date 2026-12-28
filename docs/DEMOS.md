@@ -11,8 +11,10 @@ testler derler: `tests/resim/stub/` resim API'sinin küçük bir taklididir (kul
 bileşenler oyundaki tanımlarıyla aynı tutulur). `fm_resim_<senaryo>` testleri her senaryoyu
 60 Hz'de uçurur ve sonucunu kontrol eder. `fm_resim_restart` yarıda yeniden başlatmayı,
 `fm_resim_all_at_once` bütün senaryoların aynı dünyada birlikte uçuşunu, `fm_resim_commands`
-metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klasörde `clang-format`
-çalıştırılmaz.
+metin komutlarını sınar.
+
+Biçim kökteki `.clang-format`'tır: her değişiklikten sonra çalıştırılır, böylece eklentideki
+kopyayla yalnızca gerçek farklar görünür.
 
 | Dosya | İçerik |
 |---|---|
