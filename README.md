@@ -378,7 +378,8 @@ if (answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { sho
 * `fm/ecs/catalogue.hpp` describes what menus and forms offer: `order_catalogue()` lists the orders
   with their parameters (kind, unit, default, range, required), `vehicle_types()` the aircraft
   types, `ui.runways()` the runways.
-* In a plugin, drop every `Control` and answer before the DLL is unloaded.
+* In a plugin, drop every `Control` and answer before the DLL is unloaded. The interface may be in a
+  DLL of its own, without the flight module: what it asks for is carried out by the module's code.
 
 ### Qt widgets
 

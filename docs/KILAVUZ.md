@@ -390,7 +390,8 @@ dock->setWidget(panel);
 link->setControl(fm::ecs::control(world));
 ```
 
-rpe'nin varlık listesine bağlamak (rpe'de değişiklik gerekmez):
+rpe'nin varlık listesine bağlamak (rpe'de değişiklik gerekmez). Kancayı, tarayıcıyı oluşturan
+modülün **kendi `.cpp`'si** eklemeli; bkz. [Ayrı DLL'ler](#ayrı-dlller):
 
 ```cpp
 auto* menu = new fm::qt::FlightMenu(link, window);
@@ -411,7 +412,41 @@ Başka bir listede ya da haritada aynı menü `menu->addTo(id, popup)` ile açı
   `menu->setShowProblems(false)` ve `FlightLink::answered` sinyali.
 * Yeni bir emir kataloga eklenince formda ve "Order with values" menüsünde kendiliğinden çıkar.
 
-Kapatırken, uçuş modülünün DLL'i kaldırılmadan önce:
+#### Ayrı DLL'ler
+
+Uçuş modülü, onu gösteren arayüz ve rpe'nin tarayıcısı ayrı DLL'lerde olabilir:
+
+| DLL | Bağlar | İşi |
+|---|---|---|
+| Runtime | `fm::flecs` | `connect()`, `fm::ecs::control(world)`; Qt gerekmez |
+| Uçuşun editörü | `fm::qt` | `FlightLink`, `FlightPanel`, `FlightMenu`; panel sıradan bir `QWidget`'tır, her dock'a konur |
+| rpe'nin tarayıcısı | `rpe::gui` | Tarayıcı, ve başkalarının menüsü için bir işlev |
+
+* Hepsi aynı Flecs ve aynı C++ çalışma zamanı (`/MD`) ile derlenir; `fm` sürümleri aynı olur.
+* `Control` kopyalanarak verilir. Verilen emirlerin kodu runtime'ındır: editör, emri yoldayken de
+  kaldırılabilir. (`Control::run()` ile verilen kendi işlevin hariç; cevabı gelene kadar DLL'in
+  kalmalı.)
+* **Runtime kaldırılmadan önce editör bırakmalı:** `link->clearControl()`, her iş parçacığından
+  çağrılır. Runtime yeniden yüklenince `link->setControl(...)` ile devam eder; panel kapanmaz.
+* **`browser->addEntityMenuHook()`'u tarayıcının DLL'i dışından çağırma.** rpe'nin widget'ları statik
+  kitaplıktır; çağrı, çağıran DLL'in kodunu tarayıcıda bırakır ve `removeMenuHook()` onu geri almaz.
+  O DLL kalkınca sağ tık çöker. Tarayıcının sahibi olan sınıfa iki işlev koy ve onları çağır:
+
+```cpp
+// Tarayıcının DLL'inde, .cpp içinde (başlıkta inline değil):
+int EditorPlugin::add_entity_menu(std::function<void(qulonglong, QMenu&)> hook)
+{
+    return browser_->addEntityMenuHook(std::move(hook));
+}
+void EditorPlugin::remove_entity_menu(int handle)
+{
+    browser_->removeMenuHook(handle);
+}
+```
+
+#### Kapatırken
+
+Uçuş modülünün DLL'i kaldırılmadan önce:
 
 ```cpp
 browser->removeMenuHook(hook); // menünün kodu da o DLL'de

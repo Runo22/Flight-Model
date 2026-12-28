@@ -14,6 +14,8 @@
 namespace fm::ecs
 {
 
+    // Virtual, so that what a Control in another DLL asks for is code of the one that has the flight
+    // module: nothing of the caller is left in the queue, or runs on the world.
     struct Control::Data
     {
         struct Pending
@@ -26,6 +28,26 @@ namespace fm::ecs
         bool connected = true;
         std::shared_ptr<const ControlStatus> status = std::make_shared<ControlStatus>();
         std::vector<Pending> pending;
+
+        Data() = default;
+        Data(const Data&) = delete;
+        Data& operator=(const Data&) = delete;
+        virtual ~Data() = default;
+
+        virtual bool is_connected();
+        virtual std::shared_ptr<const ControlStatus> last_status();
+        virtual std::vector<OrderEvent> events(std::uint64_t after);
+        virtual std::vector<NamedRunway> runways();
+        virtual std::future<CommandResult> run(std::function<CommandResult(flecs::world&)> command);
+        virtual std::future<CommandResult> order(flecs::entity_t e, std::vector<OrderForm> orders, bool append);
+        virtual std::future<CommandResult> cancel_orders(flecs::entity_t id);
+        virtual std::future<CommandResult> form_up(flecs::entity_t leader, std::vector<flecs::entity_t> wingmen, FormationShape shape, double spacing);
+        virtual std::future<CommandResult> command(std::string text);
+        virtual std::future<CommandResult> enable_autopilot(flecs::entity_t id, std::string type, double delay);
+        virtual std::future<CommandResult> disable_autopilot(flecs::entity_t id);
+        virtual std::future<CommandResult> pause(flecs::entity_t id, bool paused);
+        virtual std::future<CommandResult> pause_all(bool paused);
+        virtual std::future<CommandResult> identify(flecs::entity_t id);
     };
 
     // Goes with the world or the module, while Controls may stay.
@@ -142,6 +164,7 @@ namespace fm::ecs
         }
 
         const char* const kNoEntity = "the entity does not exist";
+        const char* const kNotConnected = "not connected, the flight module is not loaded";
     } // namespace
 
     const AircraftStatus* ControlStatus::find(flecs::entity_t id) const
@@ -208,64 +231,53 @@ namespace fm::ecs
     {
     }
 
-    bool Control::connected() const
+    // --- In the DLL of the flight module -------------------------------------------------------
+
+    bool Control::Data::is_connected()
     {
-        if (!data_)
-        {
-            return false;
-        }
-        const std::lock_guard lock(data_->mutex);
-        return data_->connected;
+        const std::lock_guard lock(mutex);
+        return connected;
     }
 
-    std::shared_ptr<const ControlStatus> Control::status() const
+    std::shared_ptr<const ControlStatus> Control::Data::last_status()
     {
-        if (!data_)
-        {
-            return std::make_shared<ControlStatus>();
-        }
-        const std::lock_guard lock(data_->mutex);
-        return data_->status;
+        const std::lock_guard lock(mutex);
+        return status;
     }
 
-    std::vector<OrderEvent> Control::events(std::uint64_t after) const
+    std::vector<OrderEvent> Control::Data::events(std::uint64_t after)
     {
-        return data_ ? detail::order_events(data_->book, after) : std::vector<OrderEvent> {};
+        return detail::order_events(book, after);
     }
 
-    std::vector<NamedRunway> Control::runways() const
+    std::vector<NamedRunway> Control::Data::runways()
     {
-        return data_ ? detail::runways(data_->book) : std::vector<NamedRunway> {};
+        return detail::runways(book);
     }
 
-    std::future<CommandResult> Control::run(std::function<CommandResult(flecs::world&)> command) const
+    std::future<CommandResult> Control::Data::run(std::function<CommandResult(flecs::world&)> command)
     {
         std::promise<CommandResult> answer;
         std::future<CommandResult> future = answer.get_future();
-        if (data_ && command)
+        if (command)
         {
-            const std::lock_guard lock(data_->mutex);
-            if (data_->connected)
+            const std::lock_guard lock(mutex);
+            if (connected)
             {
-                data_->pending.push_back({ std::move(command), std::move(answer) });
+                pending.push_back({ std::move(command), std::move(answer) });
                 return future;
             }
         }
-        answer.set_value(failed(command ? "not connected, the flight module is not loaded" : "no command given"));
+        answer.set_value(failed(command ? kNotConnected : "no command given"));
         return future;
     }
 
-    std::future<CommandResult> Control::order(flecs::entity_t e, std::vector<OrderForm> orders) const
+    std::future<CommandResult> Control::Data::order(flecs::entity_t e, std::vector<OrderForm> orders, bool append)
     {
-        return run([e, orders = std::move(orders)](flecs::world& world) { return order_forms(flecs::entity(world, e), orders, false); });
+        return run([e, orders = std::move(orders), append](flecs::world& world) { return order_forms(flecs::entity(world, e), orders, append); });
     }
 
-    std::future<CommandResult> Control::then(flecs::entity_t e, std::vector<OrderForm> orders) const
-    {
-        return run([e, orders = std::move(orders)](flecs::world& world) { return order_forms(flecs::entity(world, e), orders, true); });
-    }
-
-    std::future<CommandResult> Control::cancel_orders(flecs::entity_t id) const
+    std::future<CommandResult> Control::Data::cancel_orders(flecs::entity_t id)
     {
         return run([id](flecs::world& world) {
             const flecs::entity e(world, id);
@@ -278,7 +290,7 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::form_up(flecs::entity_t leader, std::vector<flecs::entity_t> wingmen, FormationShape shape, double spacing) const
+    std::future<CommandResult> Control::Data::form_up(flecs::entity_t leader, std::vector<flecs::entity_t> wingmen, FormationShape shape, double spacing)
     {
         return run([=, wingmen = std::move(wingmen)](flecs::world& world) {
             std::vector<flecs::entity> entities;
@@ -290,7 +302,7 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::command(std::string text) const
+    std::future<CommandResult> Control::Data::command(std::string text)
     {
         return run([text = std::move(text)](flecs::world& world) {
             std::string answer = ecs::command(world, text);
@@ -299,7 +311,7 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::enable_autopilot(flecs::entity_t id, std::string type, double delay) const
+    std::future<CommandResult> Control::Data::enable_autopilot(flecs::entity_t id, std::string type, double delay)
     {
         return run([id, type = std::move(type), delay](flecs::world& world) {
             const flecs::entity e(world, id);
@@ -317,7 +329,7 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::disable_autopilot(flecs::entity_t id) const
+    std::future<CommandResult> Control::Data::disable_autopilot(flecs::entity_t id)
     {
         return run([id](flecs::world& world) {
             const flecs::entity e(world, id);
@@ -330,7 +342,7 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::pause(flecs::entity_t id, bool paused) const
+    std::future<CommandResult> Control::Data::pause(flecs::entity_t id, bool paused)
     {
         return run([id, paused](flecs::world& world) {
             const flecs::entity e(world, id);
@@ -343,12 +355,107 @@ namespace fm::ecs
         });
     }
 
-    std::future<CommandResult> Control::pause_all(bool paused) const
+    std::future<CommandResult> Control::Data::pause_all(bool paused)
     {
         return run([paused](flecs::world& world) {
             set_paused(world, paused);
             return CommandResult { true, "OK" };
         });
+    }
+
+    std::future<CommandResult> Control::Data::identify(flecs::entity_t id)
+    {
+        return run([id](flecs::world& world) {
+            const flecs::entity e(world, id);
+            return e && e.is_alive() ? CommandResult { detail::is_vehicle(e), display_name(e) } : failed("");
+        });
+    }
+
+    // --- In whichever DLL ----------------------------------------------------------------------
+
+    namespace
+    {
+        std::future<CommandResult> not_connected()
+        {
+            std::promise<CommandResult> answer;
+            answer.set_value(failed(kNotConnected));
+            return answer.get_future();
+        }
+    } // namespace
+
+    bool Control::connected() const
+    {
+        return data_ && data_->is_connected();
+    }
+
+    std::shared_ptr<const ControlStatus> Control::status() const
+    {
+        return data_ ? data_->last_status() : std::make_shared<ControlStatus>();
+    }
+
+    std::vector<OrderEvent> Control::events(std::uint64_t after) const
+    {
+        return data_ ? data_->events(after) : std::vector<OrderEvent> {};
+    }
+
+    std::vector<NamedRunway> Control::runways() const
+    {
+        return data_ ? data_->runways() : std::vector<NamedRunway> {};
+    }
+
+    std::future<CommandResult> Control::run(std::function<CommandResult(flecs::world&)> command) const
+    {
+        return data_ ? data_->run(std::move(command)) : not_connected();
+    }
+
+    std::future<CommandResult> Control::order(flecs::entity_t e, std::vector<OrderForm> orders) const
+    {
+        return data_ ? data_->order(e, std::move(orders), false) : not_connected();
+    }
+
+    std::future<CommandResult> Control::then(flecs::entity_t e, std::vector<OrderForm> orders) const
+    {
+        return data_ ? data_->order(e, std::move(orders), true) : not_connected();
+    }
+
+    std::future<CommandResult> Control::cancel_orders(flecs::entity_t id) const
+    {
+        return data_ ? data_->cancel_orders(id) : not_connected();
+    }
+
+    std::future<CommandResult> Control::form_up(flecs::entity_t leader, std::vector<flecs::entity_t> wingmen, FormationShape shape, double spacing) const
+    {
+        return data_ ? data_->form_up(leader, std::move(wingmen), shape, spacing) : not_connected();
+    }
+
+    std::future<CommandResult> Control::command(std::string text) const
+    {
+        return data_ ? data_->command(std::move(text)) : not_connected();
+    }
+
+    std::future<CommandResult> Control::enable_autopilot(flecs::entity_t id, std::string type, double delay) const
+    {
+        return data_ ? data_->enable_autopilot(id, std::move(type), delay) : not_connected();
+    }
+
+    std::future<CommandResult> Control::disable_autopilot(flecs::entity_t id) const
+    {
+        return data_ ? data_->disable_autopilot(id) : not_connected();
+    }
+
+    std::future<CommandResult> Control::pause(flecs::entity_t id, bool paused) const
+    {
+        return data_ ? data_->pause(id, paused) : not_connected();
+    }
+
+    std::future<CommandResult> Control::pause_all(bool paused) const
+    {
+        return data_ ? data_->pause_all(paused) : not_connected();
+    }
+
+    std::future<CommandResult> Control::identify(flecs::entity_t id) const
+    {
+        return data_ ? data_->identify(id) : not_connected();
     }
 
     Control control(const flecs::world& world)

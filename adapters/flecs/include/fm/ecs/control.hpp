@@ -123,8 +123,12 @@ namespace fm::ecs
         std::future<CommandResult> pause_all(bool paused) const;
         // A text command or script, see fm/ecs/commands.hpp.
         std::future<CommandResult> command(std::string text) const;
+        // The name of any entity as text, empty when there is no such entity; ok: whether it can fly
+        // or drive.
+        std::future<CommandResult> identify(flecs::entity_t e) const;
         // Anything else: `command` runs on the world's thread, not in deferred mode (what it changes
-        // is there at once). It must not throw or unload the module.
+        // is there at once). It must not throw or unload the module. Given in another DLL than the
+        // flight module's, that one has to stay until it is answered.
         std::future<CommandResult> run(std::function<CommandResult(flecs::world&)> command) const;
 
     private:
