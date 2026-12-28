@@ -200,9 +200,9 @@ TEST_CASE("presets: heavy UAV (Akinci class)")
 TEST_CASE("presets: tactical airlifter (A400M class)")
 {
     const FixedWingParams p = presets::tactical_airlifter();
-    CHECK(within(max_level_speed(p, 0.0, true), knots(300.0), 0.02));      // 555 km/h
-    CHECK(within(max_level_speed(p, 10000.0, false), 750.0 / 3.6, 0.04));  // 750 km/h at 10 km
-    CHECK(max_level_speed(p, p.cruise_altitude, true) >= p.cruise_speed);  // cruises at Mach 0.68
+    CHECK(within(max_level_speed(p, 0.0, true), knots(300.0), 0.02));     // 555 km/h
+    CHECK(within(max_level_speed(p, 10000.0, false), 750.0 / 3.6, 0.04)); // 750 km/h at 10 km
+    CHECK(max_level_speed(p, p.cruise_altitude, true) >= p.cruise_speed); // cruises at Mach 0.68
     FixedWingParams light = p;
     light.mass = 100000.0;
     CHECK(ceiling_between(light, feet(38000.0), feet(44000.0))); // 40,000 ft
@@ -256,7 +256,7 @@ TEST_CASE("presets: found by preset or aircraft name")
     CHECK(name("f16c") == "single_engine_fighter");
     CHECK(name("Tactical Airlifter") == "tactical_airlifter");
     CHECK(name("A400M") == "tactical_airlifter");
-    CHECK(name("Ak\xC4\xB1nc\xC4\xB1") == "heavy_uav");     // Turkish letters
+    CHECK(name("Ak\xC4\xB1nc\xC4\xB1") == "heavy_uav"); // Turkish letters
     CHECK(name("K\xC4\xB1z\xC4\xB1lelma") == "jet_uav");
     CHECK(name("TCG Anadolu") == "carrier_ship");
     CHECK(name("T129") == "attack_helicopter");

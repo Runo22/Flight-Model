@@ -11,6 +11,9 @@
 // External Headers
 #include "fm/ecs/flight_module.hpp"
 ///////////////////////////////////////////////////////////////////////////////
+// Resim Headers
+#include "helpers.hpp"
+///////////////////////////////////////////////////////////////////////////////
 
 namespace demo
 {
@@ -21,6 +24,19 @@ namespace demo
         const char* title;
         void (*run)();
     };
+
+    // Where they fly.
+    inline constexpr Airfield kAkinci { "Akinci", 40.0789, 32.5656, 34.0, 3000.0 };
+    inline constexpr Airfield kEsenboga { "Esenboga", 40.1281, 32.9951, 34.0, 3750.0 };
+    inline constexpr Airfield kGuvercinlik { "Guvercinlik", 39.9351, 32.7408, 110.0, 1500.0 };
+
+    inline constexpr Place kAnitkabir { "Anitkabir", 39.9250, 32.8369 };
+    inline constexpr Place kKizilay { "Kizilay", 39.9208, 32.8541 };
+    inline constexpr Place kMogan { "Mogan lake", 39.7800, 32.8000 };
+    inline constexpr Place kEymir { "Eymir lake", 39.8250, 32.8300 };
+    inline constexpr Place kElmadag { "Elmadag", 39.8600, 33.2300 };
+    inline constexpr Place kKahramankazan { "Kahramankazan", 40.2050, 32.6800 };
+    inline constexpr Place kEtimesgut { "Etimesgut", 39.9500, 32.6900 };
 
 #pragma region Functions
 
@@ -102,8 +118,14 @@ namespace demo
     // name do not matter. Not inside a system (see fm::ecs::Control::command() for other threads).
     std::string run_scenario(const char* text);
 
+    // Name and title of every scenario, one on a line. On any thread.
+    std::string get_scenarios_table();
+
     // Adds "run <scenario>", "stop [scenario]" and "scenarios" to the text commands of the world.
     // Called by bind_world().
     void add_scenario_commands(flecs::world& world);
+    // The airfields as runways for orders (fm/ecs/orders.hpp): "land akinci". Called by
+    // bind_world(), again until it returns true: the ground of all of them is known.
+    bool add_airfields(flecs::world& world);
 
 } // namespace demo

@@ -23,38 +23,6 @@
 #include <resim/core/resim_world.hpp>
 ///////////////////////////////////////////////////////////////////////////////
 
-namespace ankara
-{
-    double metres(double lat1, double lon1, double lat2, double lon2)
-    {
-        const double kDeg = 3.14159265358979 / 180.0;
-        const double dn = (lat2 - lat1) * 111132.0;
-        const double de = (lon2 - lon1) * 111320.0 * std::cos(0.5 * (lat1 + lat2) * kDeg);
-        return std::sqrt(dn * dn + de * de);
-    }
-
-    double terrain(double lat, double lon)
-    {
-        const auto hill = [&](double hlat, double hlon, double height, double radius) {
-            const double d = metres(lat, lon, hlat, hlon) / radius;
-            return height * std::exp(-d * d);
-        };
-        double z = 900.0 + 40.0 * std::sin((lat - 39.9) * 25.0) * std::cos((lon - 32.8) * 20.0);
-        z += hill(kElmadag.lat, kElmadag.lon, 950.0, 7000.0);
-        z += hill(39.9600, 32.9700, 420.0, 3000.0);  // Huseyingazi
-        z += hill(40.3200, 32.7500, 500.0, 14000.0); // hills towards Kizilcahamam
-        z += hill(39.7600, 32.8000, 90.0, 12000.0);  // Golbasi plateau
-        for (const Airfield& f : kAirfields)
-        {
-            const double d = metres(lat, lon, f.lat, f.lon);
-            const double w = std::clamp((d - 2500.0) / 2000.0, 0.0, 1.0);
-            z = f.elevation + (z - f.elevation) * w * w * (3.0 - 2.0 * w);
-        }
-        return z;
-    }
-
-} // namespace ankara
-
 namespace
 {
     // --- Binding ---------------------------------------------------------------------------
@@ -63,9 +31,12 @@ namespace
     {
         ecs_world_t* world = nullptr; // not owned
         fm::GeoProjection projection;
-        DemoSetup setup;
+        bool airfields_final = false; // with the real height of the ground
+        double airfields_age = 0.0;   // s since they were added
     };
     Binding bound;
+
+    constexpr double kGroundUnknown = 850.0; // m, see height_of_terrain()
 
     void ensure_bound()
     {
@@ -389,21 +360,12 @@ namespace
         return {};
     }
 
-    namespace game
-    {
-        double query_hot(double /*lat*/, double /*lon*/)
-        {
-            // TODO: implemet read data from binary data file
-            return 835.0;
-        }
-    } // namespace game
-
 } // namespace
 
 ///////////////////////////////////////////////////////////////////////////////
 // World
 
-void bind_world(flecs::world& world, const DemoSetup& setup)
+void bind_world(flecs::world& world)
 {
     if (bound.world && bound.world != world.c_ptr())
     {
@@ -416,19 +378,13 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
     }
     if (!fm::ecs::geo(world))
     {
-        fm::ecs::set_geo_origin(world, setup.origin.latitude, setup.origin.longitude);
+        fm::ecs::set_geo_origin(world, 39.93, 32.80); // connect() has set one, normally
     }
     bound.world = world.c_ptr();
     bound.projection = *fm::ecs::geo(world);
-    bound.setup = setup;
-    const std::pair<const char*, const ankara::Airfield&> airfields[] = { { "Akinci", ankara::kAkinci }, { "Esenboga", ankara::kEsenboga }, { "Guvercinlik", ankara::kGuvercinlik } };
-    for (const auto& [name, f] : airfields)
-    {
-        fm::ecs::add_runway(world, name, bound.projection.to_geo(runway(f).start), f.runway_heading, f.runway_length);
-    }
-
     fm::ecs::set_spawner(world, spawn_platform);
     demo::add_scenario_commands(world);
+    bound.airfields_final = demo::add_airfields(world);
 
     // In the module scope: fm::ecs::unload() deletes them with the module.
     const flecs::entity previous_scope = world.set_scope(module);
@@ -441,6 +397,13 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
             .immediate()
             .run([](flecs::iter& it) {
                 flecs::world w = it.world();
+                // The game's terrain may be loaded later than the plugin: again every second.
+                bound.airfields_age += it.delta_time();
+                if (!bound.airfields_final && bound.airfields_age >= 1.0)
+                {
+                    bound.airfields_age = 0.0;
+                    bound.airfields_final = demo::add_airfields(w);
+                }
                 run_scripts(w, it.delta_time());
             });
         world.system<const fm::ecs::FlightController, const RouteShown*>("DemoRouteDisplay")
@@ -466,17 +429,7 @@ void bind_world(flecs::world& world, const DemoSetup& setup)
                     show_route(e, *orbit, 0, shown);
                 }
             });
-        // Also while the game flies the aircraft: the autopilot asks whether it is parked.
-        world.system<const resim::core::Transform, fm::ecs::TerrainHeight>("DemoTerrain")
-            .kind(flecs::PreUpdate)
-            .each([](const resim::core::Transform& t, fm::ecs::TerrainHeight& height) {
-                height.value = ankara::terrain(t.latitude_deg, t.longitude_deg);
-            });
     }
-    // enable() / disable() without an argument: enable(x) would toggle component x.
-    const auto enable = [](flecs::entity system, bool on) { on ? system.enable() : system.disable(); };
-    enable(module.lookup("DemoRouteDisplay"), setup.show_routes);
-    enable(module.lookup("DemoTerrain"), setup.synthetic_terrain);
     world.set_scope(previous_scope);
 }
 
@@ -557,8 +510,7 @@ void stop_scenarios()
 flecs::entity spawn(const char* name, resim::core::PlatformType platform_type, resim::core::Transform t, double speed, bool on_ground, const fm::ecs::AgentSetup& setup)
 {
     flecs::world world = sim_world();
-    // TODO: use real hot data from the HOT plugin in the future
-    const double ground = ankara::terrain(t.latitude_deg, t.longitude_deg);
+    const double ground = height_of_terrain(t.latitude_deg, t.longitude_deg);
     if (on_ground)
     {
         t.alt_m = ground;
@@ -574,7 +526,7 @@ flecs::entity spawn(const char* name, resim::core::PlatformType platform_type, r
     e.remove<RouteShown>();
     e.is_a(resim::core::get_core_prefab(platform_type));
     e.set<resim::core::Transform>(t);
-    e.set<resim::core::HotRequest>({ game::query_hot(t.latitude_deg, t.longitude_deg) });
+    e.set<resim::core::HotRequest>({ ground });
     e.set<fm::ecs::TerrainHeight>({ ground });
 
     // The transform starts with the agent's own attitude (an airborne aircraft is trimmed,
@@ -666,18 +618,28 @@ fm::Waypoint wp(double lat, double lon, double alt, fm::AltitudeRef ref)
     return w;
 }
 
-fm::Waypoint wp(const ankara::Place& p, double alt, fm::AltitudeRef ref)
+fm::Waypoint wp(const demo::Place& p, double alt, fm::AltitudeRef ref)
 {
     return wp(p.lat, p.lon, alt, ref);
 }
 
-fm::Runway runway(const ankara::Airfield& f)
+namespace
 {
-    const fm::GeoPoint arp { f.lat, f.lon, f.elevation };
+    // A point of an airfield, in the local frame.
+    fm::Vec3 on_the_ground(const fm::Vec2& p)
+    {
+        const fm::GeoPoint at = projection().to_geo({ p.x, p.y, 0.0 });
+        return { p.x, p.y, height_of_terrain(at.latitude, at.longitude) };
+    }
+} // namespace
+
+fm::Runway runway(const demo::Airfield& f)
+{
+    const fm::GeoPoint arp { f.lat, f.lon, height_of_terrain(f.lat, f.lon) };
     const double heading = local_heading(f.runway_heading, arp);
     const fm::Vec3 mid = local(arp);
     const fm::Vec2 start = mid.xy() - fm::heading_vector(heading) * (0.5 * f.runway_length);
-    return { { start.x, start.y, f.elevation }, heading };
+    return { on_the_ground(start), heading };
 }
 
 fm::Runway runway(const fm::GeoPoint& threshold, double true_heading_deg)
@@ -685,12 +647,12 @@ fm::Runway runway(const fm::GeoPoint& threshold, double true_heading_deg)
     return { local(threshold), local_heading(true_heading_deg, threshold) };
 }
 
-fm::Vec3 field(const ankara::Airfield& f, double along, double right)
+fm::Vec3 field(const demo::Airfield& f, double along, double right)
 {
     const fm::Runway r = runway(f);
     const fm::Vec2 dir = fm::heading_vector(r.heading);
     const fm::Vec2 p = r.start.xy() + dir * along + fm::right_of(dir) * right;
-    return { p.x, p.y, f.elevation };
+    return on_the_ground(p);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -711,7 +673,7 @@ double distance(flecs::entity e, double lat, double lon)
     return (position(e) - local(lat, lon, 0.0)).xy().length();
 }
 
-double distance(flecs::entity e, const ankara::Place& p)
+double distance(flecs::entity e, const demo::Place& p)
 {
     return distance(e, p.lat, p.lon);
 }
@@ -724,7 +686,20 @@ double distance(flecs::entity a, flecs::entity b)
 double height_above_terrain(flecs::entity e)
 {
     const resim::core::Transform& t = transform(e);
-    return t.alt_m - ankara::terrain(t.latitude_deg, t.longitude_deg);
+    return t.alt_m - height_of_terrain(t.latitude_deg, t.longitude_deg);
+}
+
+double height_of_terrain(double lat, double lon)
+{
+    flecs::world world = sim_world();
+    const auto height = resim::core::terrain_height(world, lat, lon);
+    return height ? *height : kGroundUnknown;
+}
+
+bool terrain_loaded(double lat, double lon)
+{
+    flecs::world world = sim_world();
+    return static_cast<bool>(resim::core::terrain_height(world, lat, lon));
 }
 
 fm::Vec2 on_runway(flecs::entity e, const fm::Runway& r)
@@ -734,7 +709,7 @@ fm::Vec2 on_runway(flecs::entity e, const fm::Runway& r)
     return { dot(d, dir), dot(d, fm::right_of(dir)) };
 }
 
-bool landed_on(flecs::entity e, const fm::Runway& r, const ankara::Airfield& f)
+bool landed_on(flecs::entity e, const fm::Runway& r, const demo::Airfield& f)
 {
     const fm::Vec2 at = on_runway(e, r);
     return pose(e).phase == fm::FlightPhase::Landed && at.x > 0.0 && at.x < f.runway_length && std::abs(at.y) < 20.0;

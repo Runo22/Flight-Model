@@ -11,25 +11,25 @@ testler derler: `tests/resim/stub/` resim API'sinin küçük bir taklididir (kul
 bileşenler oyundaki tanımlarıyla aynı tutulur). `fm_resim_<senaryo>` testleri her senaryoyu
 60 Hz'de uçurur ve sonucunu kontrol eder. `fm_resim_restart` yarıda yeniden başlatmayı,
 `fm_resim_all_at_once` bütün senaryoların aynı dünyada birlikte uçuşunu, `fm_resim_commands`
-metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klasörde `clang-format`
-çalıştırılmaz.
+metin komutlarını sınar.
+
+Biçim kökteki `.clang-format`'tır: her değişiklikten sonra çalıştırılır, böylece eklentideki
+kopyayla yalnızca gerçek farklar görünür.
 
 | Dosya | İçerik |
 |---|---|
-| `helpers.hpp/.cpp` | Ankara yerleri ve havaalanları, sentetik arazi, dünyaya bağlanma, `every_frame`, `spawn`, enlem/boylam ↔ yerel dönüşümler, pist, ölçümler |
-| `scenarios.hpp/.cpp` | Senaryolar ve `demo_scenarios` listesi (ad, başlık, fonksiyon) |
+| `scenarios.hpp/.cpp` | Senaryolar, listesi (`demo_scenarios`) ve uçtukları yerler: üç havaalanı, göller, tepeler |
+| `helpers.hpp/.cpp` | Senaryoların araçları: dünyaya bağlanma, `spawn`, `every_frame`, enlem/boylam ↔ yerel dönüşümler, pist, ölçümler |
 
-> **Not:** Arazi gerçek yükseklik verisi değildir. ~900 m'lik Ankara havzası, çevre tepeleri
-> ve Elmadağ (~1.850 m) olan, havaalanlarında düzleşen sentetik bir yüzeydir. Havaalanı ve yer
-> koordinatları, rakımlar ve pist yönleri yaklaşıktır. HOT eklentisi gelince
-> `DemoSetup::synthetic_terrain = false` yapılır.
+Arazi yüksekliği oyunundur: `resim::core::terrain_height(world, enlem, boylam)`. Dosyalarda arazi
+verisi ya da ayar yoktur.
 
 ## Eklentiye bağlama
 
 ```cpp
 // Yüklerken
 fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // modül, merkez, Transform
-bind_world(world);                                             // DemoSetup ile ayarlanabilir
+bind_world(world);                                             // senaryolar, `spawn`, üç havaalanı
 
 const std::string title = demo::run_scenario("flypast");       // başlık ya da "[ERR] ..." metni
 
@@ -37,6 +37,9 @@ const std::string title = demo::run_scenario("flypast");       // başlık ya da
 unbind_world();
 fm::ecs::unload(world);
 ```
+
+`fm::ecs::TerrainHeight`'ı her kare eklenti yazar (ör. `HotRequest`'ten). Arazi eklentiden sonra
+yüklenirse pistlerin rakımı en geç bir saniye içinde düzelir; o ana kadar 850 m sayılır.
 
 `bind_world()` tek dünyayı bir kere bağlar; sonra hiçbir yardımcı `world` parametresi almaz:
 
@@ -48,14 +51,13 @@ fm::ecs::unload(world);
 * `bind_world()` çağrılmazsa ilk kullanımda `resim::core::get_world()` ile kendiliğinden
   bağlanır.
 
-`bind_world()` üç sistemi uçuş modülünün kapsamına ekler, böylece `fm::ecs::unload()` onları da
+`bind_world()` iki sistemi uçuş modülünün kapsamına ekler, böylece `fm::ecs::unload()` onları da
 siler:
 
 | Sistem | Faz | İş |
 |---|---|---|
 | `DemoScenarios` | `PreStore`, immediate | Senaryo mantıkları. Uçuş modeli adım attıktan ve `Transform` yazıldıktan sonra çalışır. Bir sistemin içinde çalıştığı için var olan ajanlara verilen komutlar (iniş, taksi, tur) hemen etkili olur. Eklenen ya da silinen bileşenler (yeni ajan, `follow()`, `stop_following()`) ise sistem bitince işlenir. Orada oluşturulan bir ajanın komutu `spawn()`'ın `setup` parametresiyle verilir |
 | `DemoRouteDisplay` | `PostUpdate` | `resim::core::WaypointList`, her ajanın uçtuğu rotayı (rota, `go_to`, kalkıştan sonraki rota), `current_index` ile hedef noktayı ve `loop` ile rotanın döngü olup olmadığını gösterir. Rota yalnızca değiştiğinde bir kere dönüştürülür; sonra sadece indeks güncellenir. `Loiter` emriyle atılan turun merkezi de gösterilir. Diğer şeyler için `show_waypoints()` |
-| `DemoTerrain` | `PreUpdate` | `fm::ecs::TerrainHeight`, `ankara::terrain()` ile doldurulur (`DemoSetup::synthetic_terrain`) |
 
 ## Senaryo ve komut çalıştırma
 

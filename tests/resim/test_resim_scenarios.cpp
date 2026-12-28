@@ -15,6 +15,7 @@
 #include "fm/ecs/flight_module.hpp"
 #include "helpers.hpp"
 #include "scenarios.hpp"
+#include <resim/core/core_functions.hpp>
 
 namespace
 {
@@ -42,6 +43,13 @@ namespace
             fm::ecs::load(world);
             fm::ecs::bind_geo_transform<resim::core::Transform>(world);
             bind_world(world);
+            // The game's HOT plugin, and the bridge of the flight plugin.
+            world.system<const resim::core::Transform, resim::core::HotRequest>("Hot").kind(flecs::OnLoad).each([](flecs::entity e, const resim::core::Transform& t, resim::core::HotRequest& request) {
+                request.value = resim::core::terrain_height(e.world(), t.latitude_deg, t.longitude_deg).value_or(request.value);
+            });
+            world.system<const resim::core::HotRequest, fm::ecs::TerrainHeight>("TerrainIn").kind(flecs::PreUpdate).each([](const resim::core::HotRequest& request, fm::ecs::TerrainHeight& terrain) {
+                terrain.value = request.value;
+            });
         }
         ~Game()
         {
@@ -90,7 +98,7 @@ namespace
     void anka3_tour()
     {
         Game g;
-        check(demo::run_scenario("no_such_scenario") == "[ERR] Failed to find matching scenario: no_such_scenario", "an unknown name gives the error text");
+        check(demo::run_scenario("no_such_scenario") == "[ERR] Failed to find matching scenario: \"no_such_scenario\"", "an unknown name gives the error text");
         check(demo::run_scenario("anka3_tour") == demo::demo_scenarios[0].title, "run_scenario returns the title");
         // The route is shown from the start of the takeoff, with the same points once flown.
         bool shown_on_ground = true;
@@ -110,8 +118,8 @@ namespace
         };
         check(pose(g["Anka-3"]).mode == fm::FlightMode::Route && flying && flying->current_index == 0 && flying->waypoints.size() == 2 && same(flying->waypoints[0], on_ground.waypoints[0]) && same(flying->waypoints[1], on_ground.waypoints[1]), "the same points once the route is flown");
         check(g.finish("anka3_tour"), "flew the route and landed (scenario logic ended)");
-        const fm::Runway rwy = runway({ 40.06563462482789, 32.55461880413686, ankara::terrain(40.06563462482789, 32.55461880413686) }, 32.5);
-        check(landed_on(g["Anka-3"], rwy, ankara::kAkinci), "Anka-3 landed on runway 03");
+        const fm::Runway rwy = runway({ 40.06563462482789, 32.55461880413686, height_of_terrain(40.06563462482789, 32.55461880413686) }, 32.5);
+        check(landed_on(g["Anka-3"], rwy, demo::kAkinci), "Anka-3 landed on runway 03");
         const auto* list = g["Anka-3"].try_get<resim::core::WaypointList>();
         check(list && list->waypoints.size() == 2 && list->current_index == 1 && !list->loop, "WaypointList shows the route, on its last waypoint");
     }
@@ -146,10 +154,10 @@ namespace
         Game g;
         demo::run_scenario("rejoin");
         check(g.finish("rejoin"), "formed up, split and landed (scenario logic ended)");
-        const fm::Runway akinci = runway(ankara::kAkinci);
-        check(landed_on(g["Hurjet"], akinci, ankara::kAkinci) && landed_on(g["Anka-3 Rejoin"], akinci, ankara::kAkinci), "Hurjet and Anka-3 landed at Akinci");
+        const fm::Runway akinci = runway(demo::kAkinci);
+        check(landed_on(g["Hurjet"], akinci, demo::kAkinci) && landed_on(g["Anka-3 Rejoin"], akinci, demo::kAkinci), "Hurjet and Anka-3 landed at Akinci");
         g.run(120.0);
-        check(orbits(g["Kizilelma"], ankara::kMogan.lat, ankara::kMogan.lon, 4000.0, 3600.0, 400.0), "Kizilelma orbits Mogan lake at 3,600 m");
+        check(orbits(g["Kizilelma"], demo::kMogan.lat, demo::kMogan.lon, 4000.0, 3600.0, 400.0), "Kizilelma orbits Mogan lake at 3,600 m");
     }
 
     void circuit()
@@ -161,7 +169,7 @@ namespace
         check(pose(g["Hurkus"]).phase == fm::FlightPhase::Taxi && list && list->waypoints.size() == 2 && list->current_index == 0, "the tour is shown while taxiing out");
         check(g.finish("circuit"), "taxi, takeoff, tour, overhead, taxi back (scenario logic ended)");
         flecs::entity hurkus = g["Hurkus"];
-        check(pose(hurkus).phase == fm::FlightPhase::Parked && (position(hurkus) - field(ankara::kAkinci, 400.0, -250.0)).xy().length() < 3.0, "parked again on its apron spot");
+        check(pose(hurkus).phase == fm::FlightPhase::Parked && (position(hurkus) - field(demo::kAkinci, 400.0, -250.0)).xy().length() < 3.0, "parked again on its apron spot");
     }
 
     void waypoints()
@@ -177,7 +185,7 @@ namespace
 } });
             return !scenario_running("waypoints");
         }();
-        check(ended && landed_on(anka, runway(ankara::kAkinci), ankara::kAkinci), "flew the tour and landed back at Akinci");
+        check(ended && landed_on(anka, runway(demo::kAkinci), demo::kAkinci), "flew the tour and landed back at Akinci");
         check(max_bank < 26.0, "route turns at the 25 deg navigation bank");
         const auto* list = anka.try_get<resim::core::WaypointList>();
         check(list && list->waypoints.size() == 4 && list->current_index == 3, "WaypointList shows the four waypoints, on the last");
@@ -191,7 +199,7 @@ namespace
         bool all = true;
         for (const char* v : { "Viper-1", "Viper-2", "Viper-3", "Viper-4" })
         {
-            all = all && landed_on(g[v], runway(ankara::kAkinci), ankara::kAkinci);
+            all = all && landed_on(g[v], runway(demo::kAkinci), demo::kAkinci);
         }
         check(all, "all four F-16s landed at Akinci");
     }
@@ -232,7 +240,7 @@ namespace
         bool past = true;
         for (const char* n : names)
         {
-            past = past && distance(g[n], ankara::kKizilay) > 2000.0;
+            past = past && distance(g[n], demo::kKizilay) > 2000.0;
         }
         check(past, "everyone flew on past Kizilay");
     }
@@ -268,7 +276,7 @@ namespace
         Game g;
         demo::run_scenario("relief");
         check(g.finish("relief"), "relieved on station, Anka home (scenario logic ended)");
-        check(landed_on(g["Anka Station"], runway(ankara::kAkinci), ankara::kAkinci), "Anka landed at Akinci");
+        check(landed_on(g["Anka Station"], runway(demo::kAkinci), demo::kAkinci), "Anka landed at Akinci");
         check(orbits(g["Aksungur Relief"], 39.8800, 32.4000, 2500.0, 2700.0, 500.0), "Aksungur stays on station, 300 m higher");
     }
 
@@ -307,7 +315,7 @@ namespace
         for (const Expected& x : expected)
         {
             // Parked: the check is on the parameters, not on a flight.
-            spawn(x.entity, x.type, { ankara::kAkinci.lat, ankara::kAkinci.lon, 0.0, 0, 0, ankara::kAkinci.runway_heading }, 0.0, true);
+            spawn(x.entity, x.type, { demo::kAkinci.lat, demo::kAkinci.lon, 0.0, 0, 0, demo::kAkinci.runway_heading }, 0.0, true);
         }
         g.run(1.0);
         for (const Expected& x : expected)
@@ -324,18 +332,18 @@ namespace
     {
         using resim::core::PlatformType;
         Game g;
-        const ankara::Airfield& home = ankara::kAkinci;
+        const demo::Airfield& home = demo::kAkinci;
         const fm::GeoPoint start = geo(runway(home).start);
         const resim::core::Transform parked { start.latitude, start.longitude, 0.0, 0, 0, home.runway_heading };
         flecs::entity a400 = spawn("A400M Orders", PlatformType::A400M, parked, 0.0, true);
-        fm::ecs::order(a400, fm::ecs::GoTo { { ankara::kMogan.lat, ankara::kMogan.lon, 3500.0 } }, fm::ecs::Land { "Esenboga" });
+        fm::ecs::order(a400, fm::ecs::GoTo { { demo::kMogan.lat, demo::kMogan.lon, 3500.0 } }, fm::ecs::Land { "Esenboga" });
         g.run(5.0);
         const auto* list = a400.try_get<resim::core::WaypointList>();
-        check(list && list->waypoints.size() == 1 && std::abs(list->waypoints[0].latitude_deg - ankara::kMogan.lat) < 1e-6, "the first destination is shown from the start of the takeoff");
+        check(list && list->waypoints.size() == 1 && std::abs(list->waypoints[0].latitude_deg - demo::kMogan.lat) < 1e-6, "the first destination is shown from the start of the takeoff");
         g.run(3000.0, [&] { return fm::ecs::orders(a400).empty(); });
-        check(landed_on(a400, runway(ankara::kEsenboga), ankara::kEsenboga), "took off, flew to Mogan lake and landed at Esenboga");
+        check(landed_on(a400, runway(demo::kEsenboga), demo::kEsenboga), "took off, flew to Mogan lake and landed at Esenboga");
 
-        fm::ecs::order(a400, fm::ecs::GoTo { { ankara::kMogan.lat, ankara::kMogan.lon, 3500.0 } });
+        fm::ecs::order(a400, fm::ecs::GoTo { { demo::kMogan.lat, demo::kMogan.lon, 3500.0 } });
         a400 = spawn("A400M Orders", PlatformType::A400M, parked, 0.0, true);
         g.run(5.0);
         check(fm::ecs::orders(a400).empty() && pose(a400).phase == fm::FlightPhase::Parked, "spawned again: no orders left");
@@ -357,11 +365,12 @@ namespace
         check(says(demo::run_scenario("hurjet syria then wait 600; land akinci"), "OK Hurjet Syria: then Wait 600; Land akinci"), "orders for an aircraft of the scenario");
         check(says(demo::run_scenario("hurjet syria goto 40"), "[ERR] GoTo needs a value for longitude"), "what is wrong with a command");
 
-        const char* script = "spawn f16 \"Sirin_F-16_Blok30_0042_Akinci\" akinci\n"
-                             "spawn f16 \"Sirin_F-16_Blok30_0043_Akinci\" akinci along=-60\n"
-                             "lead = sirin 42\n"
-                             "lead takeoff; goto 40.2 32.7 3000; land akinci\n"
-                             "lead formup sirin 43 trail";
+        const char* script =
+            "spawn f16 \"Sirin_F-16_Blok30_0042_Akinci\" akinci\n"
+            "spawn f16 \"Sirin_F-16_Blok30_0043_Akinci\" akinci along=-60\n"
+            "lead = sirin 42\n"
+            "lead takeoff; goto 40.2 32.7 3000; land akinci\n"
+            "lead formup sirin 43 trail";
         check(demo::run_scenario(script).starts_with("OK #"), "a scenario as text");
         flecs::entity lead = g["Sirin_F-16_Blok30_0042_Akinci"];
         flecs::entity wing = g["Sirin_F-16_Blok30_0043_Akinci"];
@@ -397,7 +406,7 @@ namespace
         check(fm::ecs::flight_sequence_active(g["Hurjet"]), "landing sequence under way");
         demo::run_scenario("rejoin");
         check(!fm::ecs::flight_sequence_active(g["Hurjet"]) && g["Anka-3 Rejoin"].has<fm::ecs::FollowLeader>(), "restart: old sequence gone, the UAVs follow the leader again");
-        check(g.finish("rejoin") && landed_on(g["Hurjet"], runway(ankara::kAkinci), ankara::kAkinci), "the second run lands too");
+        check(g.finish("rejoin") && landed_on(g["Hurjet"], runway(demo::kAkinci), demo::kAkinci), "the second run lands too");
     }
 
     // Every scenario in one world at once, as in a busy session; and the frame time.
@@ -433,6 +442,48 @@ namespace
         check(ended, "every scenario ended");
     }
 
+    // The ground is wherever the game says: 22 m lower, and known only after the plugin is loaded.
+    void other_terrain()
+    {
+        resim::core::terrain_offset = -22.0;
+        {
+            resim::core::terrain_is_loaded = false;
+            Game g;
+            const auto akinci = [&] {
+                double altitude = 0.0;
+                for (const fm::ecs::NamedRunway& r : fm::ecs::runways(g.world))
+                {
+                    altitude = r.name == "Akinci" ? r.threshold.altitude : altitude;
+                }
+                return altitude;
+            };
+            check(akinci() == 850.0, "about the height of the airfields while the terrain is not loaded");
+            resim::core::terrain_is_loaded = true;
+            g.run(1.5);
+            check(std::abs(akinci() - 835.0) < 0.01, "the runways get the real height once it is known");
+            demo::run_scenario("spawn f16 Viper akinci");
+            check(std::abs(transform(g["Viper"]).alt_m - 835.0) < 3.0, "spawned on the real ground");
+        }
+        anka3_tour();
+        circuit();
+        flypast();
+        recovery();
+        lowlevel();
+        resim::core::terrain_offset = 0.0;
+    }
+
+    // The list of the console.
+    void table()
+    {
+        const std::string text = demo::get_scenarios_table();
+        bool all = text.starts_with("Name");
+        for (const demo::Scenario& s : demo::demo_scenarios)
+        {
+            all = all && text.find(std::string("\n") + s.name) != std::string::npos && text.find(std::string(" | ") + s.title + "\n") != std::string::npos;
+        }
+        check(all, "every scenario is in the table");
+    }
+
     struct Test
     {
         const char* name;
@@ -454,6 +505,8 @@ namespace
         { "platforms", platforms },
         { "orders", orders },
         { "commands", commands },
+        { "other_terrain", other_terrain },
+        { "table", table },
         { "--restart", restart },
         { "--all", all },
     };
