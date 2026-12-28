@@ -16,20 +16,18 @@ metin komutlarını sınar. Biçimlendirme resim projesinin stilindedir; bu klas
 
 | Dosya | İçerik |
 |---|---|
-| `helpers.hpp/.cpp` | Ankara yerleri ve havaalanları, sentetik arazi, dünyaya bağlanma, `every_frame`, `spawn`, enlem/boylam ↔ yerel dönüşümler, pist, ölçümler |
-| `scenarios.hpp/.cpp` | Senaryolar ve `demo_scenarios` listesi (ad, başlık, fonksiyon) |
+| `scenarios.hpp/.cpp` | Senaryolar, listesi (`demo_scenarios`) ve uçtukları yerler: üç havaalanı, göller, tepeler |
+| `helpers.hpp/.cpp` | Senaryoların araçları: dünyaya bağlanma, `spawn`, `every_frame`, enlem/boylam ↔ yerel dönüşümler, pist, ölçümler |
 
-> **Not:** Arazi gerçek yükseklik verisi değildir. ~900 m'lik Ankara havzası, çevre tepeleri
-> ve Elmadağ (~1.850 m) olan, havaalanlarında düzleşen sentetik bir yüzeydir. Havaalanı ve yer
-> koordinatları, rakımlar ve pist yönleri yaklaşıktır. Oyunun kendi arazisi
-> varsa aşağıdaki [Oyunun arazisi](#oyunun-arazisi-hot) bölümüne bak.
+Arazi yüksekliği oyunundur: `resim::core::terrain_height(world, enlem, boylam)`. Dosyalarda arazi
+verisi ya da ayar yoktur.
 
 ## Eklentiye bağlama
 
 ```cpp
 // Yüklerken
 fm::ecs::connect<resim::core::Transform>(world, 39.93, 32.80); // modül, merkez, Transform
-bind_world(world);                                             // DemoSetup ile ayarlanabilir
+bind_world(world);                                             // senaryolar, `spawn`, üç havaalanı
 
 const std::string title = demo::run_scenario("flypast");       // başlık ya da "[ERR] ..." metni
 
@@ -38,24 +36,8 @@ unbind_world();
 fm::ecs::unload(world);
 ```
 
-### Oyunun arazisi (HOT)
-
-`helpers` ve `scenarios` dosyalarını değiştirmek gerekmez; oyunun yükseklik sorgusu dışarıdan verilir:
-
-```cpp
-DemoSetup setup;
-setup.height_of_terrain = [](double lat, double lon) -> std::optional<double> {
-    flecs::world world = resim::core::get_world();
-    return resim::core::terrain_height(world, lat, lon); // değer yoksa sentetik arazi kullanılır
-};
-bind_world(world, setup);
-```
-
-* Uçaklar gerçek zemine konur, üç havaalanının pistleri o yükseklikle kaydedilir. Arazi eklentiden
-  sonra yüklenirse pistler en geç bir saniye içinde düzelir.
-* Sentetik arazi kendiliğinden kapanır. `fm::ecs::TerrainHeight`'ı her kare oyun yazar (ör.
-  `HotRequest`'ten).
-* Değer yoksa `0.0` döndürme, boş `std::optional` döndür: 0 deniz seviyesi sayılır.
+`fm::ecs::TerrainHeight`'ı her kare eklenti yazar (ör. `HotRequest`'ten). Arazi eklentiden sonra
+yüklenirse pistlerin rakımı en geç bir saniye içinde düzelir; o ana kadar 850 m sayılır.
 
 `bind_world()` tek dünyayı bir kere bağlar; sonra hiçbir yardımcı `world` parametresi almaz:
 
@@ -67,14 +49,13 @@ bind_world(world, setup);
 * `bind_world()` çağrılmazsa ilk kullanımda `resim::core::get_world()` ile kendiliğinden
   bağlanır.
 
-`bind_world()` üç sistemi uçuş modülünün kapsamına ekler, böylece `fm::ecs::unload()` onları da
+`bind_world()` iki sistemi uçuş modülünün kapsamına ekler, böylece `fm::ecs::unload()` onları da
 siler:
 
 | Sistem | Faz | İş |
 |---|---|---|
 | `DemoScenarios` | `PreStore`, immediate | Senaryo mantıkları. Uçuş modeli adım attıktan ve `Transform` yazıldıktan sonra çalışır. Bir sistemin içinde çalıştığı için var olan ajanlara verilen komutlar (iniş, taksi, tur) hemen etkili olur. Eklenen ya da silinen bileşenler (yeni ajan, `follow()`, `stop_following()`) ise sistem bitince işlenir. Orada oluşturulan bir ajanın komutu `spawn()`'ın `setup` parametresiyle verilir |
 | `DemoRouteDisplay` | `PostUpdate` | `resim::core::WaypointList`, her ajanın uçtuğu rotayı (rota, `go_to`, kalkıştan sonraki rota), `current_index` ile hedef noktayı ve `loop` ile rotanın döngü olup olmadığını gösterir. Rota yalnızca değiştiğinde bir kere dönüştürülür; sonra sadece indeks güncellenir. `Loiter` emriyle atılan turun merkezi de gösterilir. Diğer şeyler için `show_waypoints()` |
-| `DemoTerrain` | `PreUpdate` | `fm::ecs::TerrainHeight`, `ankara::terrain()` ile doldurulur (`DemoSetup::synthetic_terrain`; `height_of_terrain` verilince kapalıdır) |
 
 ## Senaryo ve komut çalıştırma
 

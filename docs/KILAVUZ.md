@@ -148,7 +148,7 @@ Varlıklar ve oyunun kendi bileşenleri kalır; uçakların uçuş durumu ve emi
 oyunla aynı Flecs kitaplığını kullanması şarttır (README, "Plugin DLLs").
 
 resim eklentisinde `connect<resim::core::Transform>(...)` çağrısından sonra `bind_world(world)`
-demoları, üç Ankara havaalanını ve sentetik araziyi ekler; bkz. [`DEMOS.md`](DEMOS.md).
+demoları ve üç Ankara havaalanını ekler; bkz. [`DEMOS.md`](DEMOS.md).
 
 ## 2. Emirler
 
@@ -545,7 +545,7 @@ platformlarıyla `spawn` hazır gelir.
 | Uçak emir aldı ama kıpırdamıyor | Uçuş yapay zekâsı yok (`attach_geo` ya da otopilot gerekir), uçak ya da dünya duraklatılmış |
 | Otopilot devralmıyor | Oyun `Transform`'u her kare yazıyor, ya da uçak park hâlinde ve emri yok |
 | Havadaki uçak park hâlinde sayılıyor (ya da tersi) | `TerrainHeight` yazılmıyor ve yakında kayıtlı pist yok |
-| İniş yanlış yükseklikte | `TerrainHeight` o pistin gerçek rakımını vermiyor (sentetik arazi) |
+| İniş yanlış yükseklikte | `TerrainHeight` o pistin gerçek rakımını vermiyor |
 | Arayüzde cevap gelmiyor | Oyun `progress()` çağırmıyor, ya da cevap dünyanın iş parçacığında bekleniyor |
 | Qt panelinde "The flight model is not loaded" | `link->setControl(...)` çağrılmadı ya da dünya kapandı |
 | rpe menüsünde "Flight" yok | Varlığın `Transform`'u yok, ya da `addEntityMenuHook` başka bir tarayıcıya yapıldı |

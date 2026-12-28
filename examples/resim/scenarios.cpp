@@ -98,12 +98,12 @@ namespace demo
         fm::ecs::follow(uav2, lead, slot2);
         {
             fm::Route r; // as a formation to Mogan lake, orbiting there
-            r.waypoints = { wp(ankara::kMogan, 3000.0) };
+            r.waypoints = { wp(kMogan, 3000.0) };
             r.on_end = fm::EndBehavior::Loiter;
             r.loiter_radius = 3500.0;
             fm::ecs::agent(lead)->follow_route(r);
         }
-        const fm::Runway akinci = runway(ankara::kAkinci);
+        const fm::Runway akinci = runway(kAkinci);
 
         every_frame("rejoin", { lead, uav1, uav2 }, [=, leader_waited = false, joined_since = -1.0, split = false, touchdown = std::array<double, 2> { -1.0, -1.0 }](double t) mutable {
             if (!split)
@@ -117,7 +117,7 @@ namespace demo
                 {
                     // In position: Kizilelma stays over the lake, the others recover.
                     fm::ecs::stop_following(uav2);
-                    fm::ecs::agent(uav2)->loiter(local(ankara::kMogan.lat, ankara::kMogan.lon, 3600.0), 4000.0);
+                    fm::ecs::agent(uav2)->loiter(local(kMogan.lat, kMogan.lon, 3600.0), 4000.0);
                     fm::ecs::FlightLanding landing;
                     landing.interval = 15.0;
                     fm::ecs::land_flight(lead, { uav1 }, akinci, landing);
@@ -135,7 +135,7 @@ namespace demo
                     RESIM_LOG(agent_demo, info, "[rejoin] t={:.0f}s {} touched down", t, flight[k].name().c_str());
                 }
             }
-            if (landed_on(lead, akinci, ankara::kAkinci) && landed_on(uav1, akinci, ankara::kAkinci))
+            if (landed_on(lead, akinci, kAkinci) && landed_on(uav1, akinci, kAkinci))
             {
                 RESIM_LOG(agent_demo, info, "[rejoin] t={:.0f}s Hurjet and Anka-3 landed at Akinci, {:.0f} s apart; Kizilelma orbits Mogan lake", t, touchdown[1] - touchdown[0]);
                 return true;
@@ -146,7 +146,7 @@ namespace demo
 
     void circuit()
     {
-        const ankara::Airfield& f = ankara::kAkinci;
+        const Airfield& f = kAkinci;
         const fm::Runway rwy = runway(f);
         const fm::Vec3 parking = field(f, 400.0, -250.0);
         const fm::GeoPoint apron = geo(parking);
@@ -157,8 +157,8 @@ namespace demo
             plan.taxi = { field(f, 400.0, -120.0), field(f, -40.0, -120.0) };
             plan.runway = rwy;
             fm::Route tour;
-            tour.waypoints = { wp(ankara::kKahramankazan, 1700.0),
-                               wp(ankara::kEtimesgut, 1500.0) };
+            tour.waypoints = { wp(kKahramankazan, 1700.0),
+                               wp(kEtimesgut, 1500.0) };
             plan.then = tour;
             fm::ecs::agent(hurkus)->takeoff(plan);
         }
@@ -175,8 +175,8 @@ namespace demo
                 airborne = true;
                 RESIM_LOG(agent_demo, info, "[circuit] t={:.0f}s airborne", t);
             }
-            closest[0] = std::min(closest[0], distance(hurkus, ankara::kKahramankazan));
-            closest[1] = std::min(closest[1], distance(hurkus, ankara::kEtimesgut));
+            closest[0] = std::min(closest[0], distance(hurkus, kKahramankazan));
+            closest[1] = std::min(closest[1], distance(hurkus, kEtimesgut));
             // Tour done: back for an overhead break; the roll ends 1,500 m down the runway.
             if (airborne && !overhead && p.mode == fm::FlightMode::Cruise)
             {
@@ -211,13 +211,13 @@ namespace demo
 
     void waypoints()
     {
-        const ankara::Airfield& f = ankara::kAkinci;
+        const Airfield& f = kAkinci;
         const fm::Runway rwy = runway(f);
         const fm::GeoPoint start = geo(rwy.start);
         flecs::entity anka = spawn("Anka", PlatformType::Anka, { start.latitude, start.longitude, 0.0, 0, 0, f.runway_heading }, 0.0, true);
-        static constexpr ankara::Place east { "east of Esenboga", 40.0900, 33.0700 };
+        static constexpr Place east { "east of Esenboga", 40.0900, 33.0700 };
         fm::Route r;
-        r.waypoints = { wp(ankara::kKahramankazan, 1800.0), wp(east, 1900.0), wp(ankara::kElmadag, 400.0, fm::AltitudeRef::AboveTerrain), wp(ankara::kMogan, 1700.0) };
+        r.waypoints = { wp(kKahramankazan, 1800.0), wp(east, 1900.0), wp(kElmadag, 400.0, fm::AltitudeRef::AboveTerrain), wp(kMogan, 1700.0) };
         r.waypoints[1].speed = 110.0; // knots CAS from here on
         r.waypoints[1].speed_ref = fm::SpeedRef::CalibratedKnots;
         r.waypoints[3].fly_over = true;
@@ -231,7 +231,7 @@ namespace demo
         }
 
         every_frame("waypoints", { anka }, [=, leg = std::size_t { 0 }, closest = std::array<double, 4> { 1e9, 1e9, 1e9, 1e9 }, agl_at_elmadag = 0.0, kcas_on_leg = 0.0, max_bank = 0.0](double t) mutable {
-            static constexpr const ankara::Place* points[] = { &ankara::kKahramankazan, &east, &ankara::kElmadag, &ankara::kMogan };
+            static constexpr const Place* points[] = { &kKahramankazan, &east, &kElmadag, &kMogan };
             const fm::ecs::FlightPose& p = pose(anka);
             if (p.mode == fm::FlightMode::Route)
             {
@@ -245,12 +245,12 @@ namespace demo
                 {
                     closest[k] = std::min(closest[k], distance(anka, *points[k]));
                 }
-                if (distance(anka, ankara::kElmadag) < 1500.0)
+                if (distance(anka, kElmadag) < 1500.0)
                 {
                     agl_at_elmadag = height_above_terrain(anka);
                 }
                 // Level on the leg to Elmadag (the climb over the mountain is flown slower).
-                if (leg == 2 && distance(anka, east) > 5000.0 && distance(anka, ankara::kElmadag) > 15000.0)
+                if (leg == 2 && distance(anka, east) > 5000.0 && distance(anka, kElmadag) > 15000.0)
                 {
                     kcas_on_leg = p.calibrated_airspeed / 0.514444;
                 }
@@ -267,7 +267,7 @@ namespace demo
 
     void flypast()
     {
-        const ankara::Airfield& f = ankara::kAkinci;
+        const Airfield& f = kAkinci;
         const fm::Runway rwy = runway(f);
         std::vector<flecs::entity> vipers;
         for (int k = 0; k < 4; ++k)
@@ -280,14 +280,14 @@ namespace demo
         const std::vector<fm::FormationSlot> diamond = {
             { { -50.0, -50.0, 0.0 } }, { { 50.0, -50.0, 0.0 } }, { { 0.0, -100.0, -10.0 } }
         };
-        static constexpr ankara::Place in { "flypast start", 39.9400, 32.6600 };
-        static constexpr ankara::Place out { "flypast end", 39.9100, 33.0000 };
+        static constexpr Place in { "flypast start", 39.9400, 32.6600 };
+        static constexpr Place out { "flypast end", 39.9100, 33.0000 };
         {
             fm::TakeoffPlan plan;
             plan.runway = rwy;
             plan.taxi = { field(f, 300.0, 180.0), field(f, -20.0, 180.0), field(f, -20.0, 70.0) };
             fm::Route r;
-            r.waypoints = { wp(in, 1550.0), wp(ankara::kAnitkabir, 1500.0), wp(out, 1600.0) };
+            r.waypoints = { wp(in, 1550.0), wp(kAnitkabir, 1500.0), wp(out, 1600.0) };
             r.waypoints[0].speed = 300.0;
             r.waypoints[0].speed_ref = fm::SpeedRef::CalibratedKnots;
             r.waypoints[1].fly_over = true;
@@ -299,7 +299,7 @@ namespace demo
         }
 
         every_frame("flypast", vipers, [=, over_anitkabir = 1e9, worst_slot_there = 1e9, reported = false, recovering = false, touchdown = std::array<double, 4> { -1.0, -1.0, -1.0, -1.0 }](double t) mutable {
-            const double d = distance(vipers[0], ankara::kAnitkabir); // leader's closest pass
+            const double d = distance(vipers[0], kAnitkabir); // leader's closest pass
             if (d < over_anitkabir)
             {
                 over_anitkabir = d;
@@ -364,7 +364,7 @@ namespace demo
                                                { "Aksungur Traffic", PlatformType::Aksungur, 270.0, 52.0 } };
         stop_scenario("traffic");         // a previous run restores collision avoidance when it ends
         constexpr double arrival = 150.0; // s, all at the same time
-        const fm::Vec3 centre = local(ankara::kKizilay.lat, ankara::kKizilay.lon, 2500.0);
+        const fm::Vec3 centre = local(kKizilay.lat, kKizilay.lon, 2500.0);
         // (Re)starts the encounter; the same entities both times.
         const auto encounter = [centre](bool avoidance) {
             flecs::world world = sim_world();
@@ -424,14 +424,14 @@ namespace demo
 
     void lowlevel()
     {
-        const ankara::Airfield& f = ankara::kGuvercinlik;
+        const Airfield& f = kGuvercinlik;
         flecs::entity atak = spawn("T129", PlatformType::T129, { f.lat, f.lon, 0.0, 0, 0, 110.0 }, 0.0, true);
-        static constexpr ankara::Place foothills { "Elmadag foothills", 39.8700, 33.1000 };
-        static constexpr ankara::Place ridge { "ridge east of Elmadag", 39.8550, 33.2700 };
+        static constexpr Place foothills { "Elmadag foothills", 39.8700, 33.1000 };
+        static constexpr Place ridge { "ridge east of Elmadag", 39.8550, 33.2700 };
         fm::Route r;
-        r.waypoints = { wp(ankara::kEymir, 40.0, fm::AltitudeRef::AboveTerrain),
+        r.waypoints = { wp(kEymir, 40.0, fm::AltitudeRef::AboveTerrain),
                         wp(foothills, 40.0, fm::AltitudeRef::AboveTerrain),
-                        wp(ankara::kElmadag, 60.0, fm::AltitudeRef::AboveTerrain),
+                        wp(kElmadag, 60.0, fm::AltitudeRef::AboveTerrain),
                         wp(ridge, 40.0, fm::AltitudeRef::AboveTerrain) };
         r.waypoints[2].hold_time = 60.0; // hover over the summit
         r.on_end = fm::EndBehavior::Land;
@@ -440,12 +440,12 @@ namespace demo
         every_frame("lowlevel", { atak }, [=, min_agl = 1e9, max_agl = 0.0, hovered = false](double t) mutable {
             const fm::ecs::FlightPose& p = pose(atak);
             const std::size_t leg = fm::ecs::agent(atak)->rotorcraft()->route().index();
-            if (p.mode == fm::FlightMode::Route && leg >= 1 && leg <= 2 && distance(atak, ankara::kEymir) > 1000.0)
+            if (p.mode == fm::FlightMode::Route && leg >= 1 && leg <= 2 && distance(atak, kEymir) > 1000.0)
             { // en route, past the climb
                 min_agl = std::min(min_agl, height_above_terrain(atak));
                 max_agl = std::max(max_agl, height_above_terrain(atak));
             }
-            if (!hovered && distance(atak, ankara::kElmadag) < 30.0 && p.ground_speed < 1.0)
+            if (!hovered && distance(atak, kElmadag) < 30.0 && p.ground_speed < 1.0)
             {
                 hovered = true;
                 RESIM_LOG(agent_demo, info, "[lowlevel] t={:.0f}s hovering over the summit; {:.0f} to {:.0f} m above the terrain en route", t, min_agl, max_agl);
@@ -461,16 +461,16 @@ namespace demo
 
     void recovery()
     {
-        const fm::Runway esb = runway(ankara::kEsenboga);
-        const fm::Runway akn = runway(ankara::kAkinci);
-        flecs::entity airliner = spawn("A400M", PlatformType::A400M, { ankara::kEsenboga.lat, ankara::kEsenboga.lon, height_of_terrain(ankara::kEsenboga.lat, ankara::kEsenboga.lon) + 2500.0, 0, 0, 200.0 }, 150.0);
-        flecs::entity aksungur = spawn("Aksungur Recovery", PlatformType::Aksungur, { ankara::kAkinci.lat, ankara::kAkinci.lon, height_of_terrain(ankara::kAkinci.lat, ankara::kAkinci.lon) + 2000.0, 0, 0, 300.0 }, 50.0);
+        const fm::Runway esb = runway(kEsenboga);
+        const fm::Runway akn = runway(kAkinci);
+        flecs::entity airliner = spawn("A400M", PlatformType::A400M, { kEsenboga.lat, kEsenboga.lon, height_of_terrain(kEsenboga.lat, kEsenboga.lon) + 2500.0, 0, 0, 200.0 }, 150.0);
+        flecs::entity aksungur = spawn("Aksungur Recovery", PlatformType::Aksungur, { kAkinci.lat, kAkinci.lon, height_of_terrain(kAkinci.lat, kAkinci.lon) + 2000.0, 0, 0, 300.0 }, 50.0);
         fm::ecs::agent(airliner)->land(esb);
         fm::ecs::agent(aksungur)->land(akn);
 
         every_frame("recovery", { airliner, aksungur }, [=, going_around = std::array<bool, 2> { false, false }, landed = std::array<bool, 2> { false, false }](double t) mutable {
             const flecs::entity aircraft[] = { airliner, aksungur };
-            const bool on_runway[] = { landed_on(airliner, esb, ankara::kEsenboga), landed_on(aksungur, akn, ankara::kAkinci) };
+            const bool on_runway[] = { landed_on(airliner, esb, kEsenboga), landed_on(aksungur, akn, kAkinci) };
             const char* fields[] = { "Esenboga", "Akinci" };
             for (int k = 0; k < 2; ++k)
             {
@@ -492,9 +492,9 @@ namespace demo
 
     void relief()
     {
-        const ankara::Airfield& f = ankara::kAkinci;
+        const Airfield& f = kAkinci;
         const fm::Runway rwy = runway(f);
-        static constexpr ankara::Place station { "station west of Ankara", 39.8800, 32.4000 };
+        static constexpr Place station { "station west of Ankara", 39.8800, 32.4000 };
         flecs::entity anka = spawn("Anka Station", PlatformType::Anka, { station.lat, station.lon + 0.03, 2400.0, 0, 0, 0.0 }, 46.0);
         fm::ecs::agent(anka)->loiter(local(station.lat, station.lon, 2400.0), 2500.0);
         show_waypoints(anka, { { station.lat, station.lon, 2400.0 } });
@@ -665,6 +665,18 @@ namespace demo
         fm::ecs::add_command(world, { "run", "run <scenario>", "Starts a scenario, or starts it again. A part of its name is enough.", run_command });
         fm::ecs::add_command(world, { "stop", "stop [scenario]", "Ends its logic, or that of all; the aircraft go on with their last order.", stop_command });
         fm::ecs::add_command(world, { "scenarios", "scenarios [part of a name]", "The scenarios.", scenarios_command });
+    }
+
+    bool add_airfields(flecs::world& world)
+    {
+        bool known = true;
+        for (const Airfield& f : { kAkinci, kEsenboga, kGuvercinlik })
+        {
+            const fm::GeoPoint start = geo(runway(f).start);
+            fm::ecs::add_runway(world, f.name, start, f.runway_heading, f.runway_length);
+            known = known && terrain_loaded(start.latitude, start.longitude);
+        }
+        return known;
     }
 
 } // namespace demo
